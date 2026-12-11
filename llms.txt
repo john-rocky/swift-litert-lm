@@ -30,6 +30,7 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 ## Examples
 
 - [Samples/LiteRTDemo](https://github.com/john-rocky/swift-litert-lm/tree/main/Samples/LiteRTDemo): SwiftUI chat with photo, microphone and video attachments, an FM API screen (guided generation and tool calling), and a model picker (catalog, Hugging Face repo, local file).
+- [Sources/litert-chat](https://github.com/john-rocky/swift-litert-lm/tree/main/Sources/litert-chat): a macOS command line chat. From a clone, `swift run litert-chat "<prompt>"` downloads Gemma 4 E2B on the first run; `--model` and `--hf` pick another `.litertlm`, `--image` attaches a PNG or JPEG, `--max-tokens` caps the answer.
 
 ## Related
 

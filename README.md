@@ -2,6 +2,15 @@
 
 Gemma 4 on iPhone as a Swift package. On 2026-11-05, Gemma 4 E2B decoded at about 88 tokens per second once warm, on an iPhone 18 Pro with LiteRT-LM v0.19.0. Add one dependency and your app downloads the model, then chats on the Metal GPU with text, images and audio. Other `.litertlm` models load the same way, and the package can also act as a backend for Apple's Foundation Models API on iOS 27.
 
+To try it before you write any app code, run its command line chat on a Mac, without an Xcode project:
+
+```sh
+git clone https://github.com/john-rocky/swift-litert-lm && cd swift-litert-lm
+swift run litert-chat "Explain on-device AI in one sentence."
+```
+
+The first run downloads Gemma 4 E2B (about 2.6 GB) from Hugging Face, so it needs the network and at least that much free disk. The command line chat runs on macOS only. In an iPhone app, Gemma 4 E2B needs a physical device with at least 7 GB of RAM.
+
 <p align="center">
   <img src="https://github.com/user-attachments/assets/91567f7d-6916-4cca-a399-3c385c82ab51" alt="LiteRTDemo on iPhone 17 Pro" width="280">
 </p>
@@ -78,6 +87,28 @@ Audio and video only work in Easy mode, because the Foundation Models API has no
 Before iOS 27, [anylanguagemodel-litert-lm](https://github.com/john-rocky/anylanguagemodel-litert-lm) gives you the same `LanguageModelSession` API on iOS 17+ or macOS 14+, through [AnyLanguageModel](https://github.com/huggingface/AnyLanguageModel).
 
 Google [merged this adapter](https://github.com/google-ai-edge/LiteRT-LM/commit/c765ade83170d9ea10d19a73f8f5998e94a85cfd) into [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/d17a52fd5c2b4ce1280959309af175caebaac2c3/swift/apple_fm/LiteRTLanguageModel.swift) in July 2026.
+
+## Try it on a Mac
+
+From a clone, `swift run litert-chat "<prompt>"` streams Gemma 4 E2B's answer. If the first download is interrupted, the next run resumes it. `swift run litert-chat --help` prints:
+
+```text
+Usage: swift run litert-chat [options] [prompt]
+
+With no prompt, read one prompt per line from stdin until EOF.
+With no model option, download and use Gemma 4 E2B.
+
+  --model <path>       Use a local .litertlm file.
+  --hf <repo> <file>   Download a .litertlm file from Hugging Face.
+  --image <path>       Attach a PNG or JPEG to the first prompt.
+  --max-tokens <n>     Limit generated tokens per answer.
+  --help               Show this help.
+  --                   Treat the following argument as the prompt.
+```
+
+Prompts from stdin share one conversation, so a later prompt can refer to an earlier one.
+
+On an error, it prints the reason to standard error and exits with status 1. A `--model` path that does not exist prints `The model file does not exist.`, and when the model download cannot reach Hugging Face it prints `Could not download the model from Hugging Face.`
 
 ## Sample app
 

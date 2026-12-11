@@ -23,6 +23,7 @@ Community package, not affiliated with Google or Apple. Use the `LiteRTFoundatio
 | A fine-tuned Hugging Face model, end to end | Convert with [hf-to-litertlm](https://github.com/john-rocky/hf-to-litertlm), then load it here | [docs/recipe-hf-finetune-to-iphone.md](docs/recipe-hf-finetune-to-iphone.md), measured 2026-09-05; data in [docs/recipe.json](docs/recipe.json) |
 | A complete app to copy | Chat with attachments, an FM API screen, a model picker | [Samples/LiteRTDemo](Samples/LiteRTDemo) |
 | Check the package resolves before opening Xcode | `git clone https://github.com/john-rocky/swift-litert-lm && cd swift-litert-lm && swift build` | `docs/easy-mode.md` |
+| Try Gemma 4 on a Mac before writing an app | From a clone, `swift run litert-chat "<prompt>"`; `--model <path>` or `--hf <repo> <file>` for another `.litertlm`, `--image <path>` for a PNG or JPEG | README "Try it on a Mac" |
 
 ## Rules that fail on a real device when broken
 

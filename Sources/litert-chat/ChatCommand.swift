@@ -316,5 +316,12 @@ private final class Console: @unchecked Sendable {
   }
 }
 #else
-#error("litert-chat requires macOS.")
+// The chat runs on macOS only. Elsewhere the target still builds, so a build of every target of the
+// package (for example `swift build` with an iOS triple) does not stop here.
+@main
+struct ChatCommand {
+  static func main() {
+    print("litert-chat runs on macOS only.")
+  }
+}
 #endif
