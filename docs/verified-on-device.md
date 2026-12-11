@@ -71,3 +71,35 @@ result feeds back into the answer), and audio / video understanding through the
 Foundation Models API. A note on audio: Gemma 4's audio tower is built for
 transcription, translation, and audio understanding (per Google's docs) — not as
 a conversational voice assistant — so audio is treated as an understanding task.
+
+## Runs on LiteRT-LM v0.20.1
+
+Two files from litert-community ran on an iPhone 18 Pro (iOS 27.2) with LiteRT-LM v0.20.1 on
+2026-12-11. A signed Debug build of the sample, with a test file that is not in this repository, loaded each
+from disk with `LiteRTChat(modelFileURL:)`. The app did not crash in any of these runs.
+
+| File | Check | Result |
+|---|---|---|
+| `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm` (343,490,560 bytes), text only | two turns in one chat | answered both |
+| | one turn in a new chat | answered |
+| | cancel during a stream, then one turn in a new chat | answered |
+| `gemma-4-E4B-it.litertlm` (3,659,530,240 bytes), `modalities: .all` | two text turns in the first chat of the process | answered both |
+| | one audio turn in the first chat of the process | answered "Have a wonderful day." |
+| | one image turn in the first chat of the process, two runs | threw both times |
+| | a second chat in the same process, after the first was released | could not be created |
+
+After a turn, the app's footprint was 390 to 510 MB with Qwen3 and 810 to 829 MB with Gemma 4 E4B.
+
+The image turn threw `Invalid response from native layer: INTERNAL`, from
+`vision_litert_compiled_model_executor.cc:799`, after the log line
+`XNNPack delegate failed to reshape runtime`. The second chat threw
+`Failed to create engine: litert_lm_engine_create failed with status 2: UNKNOWN`, and the log gave
+`Failed to map, error: Cannot allocate memory`. Neither cause is known. Gemma 4 E4B was not run
+without the image and audio encoders.
+
+The catalog entry `.qwen3_0_6B` ran on the same iPhone on 2026-12-12, in a signed Debug build of the
+commit that added it. `LiteRTChat(.qwen3_0_6B)` downloaded the file from Hugging Face, answered two
+turns in one chat, and threw `LiteRTChatError` for an image and for an audio input.
+`LiteRTLanguageModel(.qwen3_0_6B)` answered `respond` and `streamResponse` through the Foundation
+Models API. In the same build, the Gemma 4 E2B self-tests passed: the two-turn chat, the failure
+paths, the long input in the chat screen, the `.all` chat and the Foundation Models API check.

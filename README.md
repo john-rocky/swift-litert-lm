@@ -23,7 +23,7 @@ This is a community package over Google's [LiteRT-LM](https://github.com/google-
 The simplest way in is `LiteRTChat`. In Xcode, paste the repo URL into **File → Add Package Dependencies…** and add the `LiteRTFoundation` product. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.4.0")
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.5.0")
 ```
 
 Then stream a Gemma 4 chat. The first run downloads about 2.6 GB from Hugging Face, and later runs reuse it:
@@ -58,7 +58,7 @@ let answer = try await chat.respond("Transcribe and summarize.", audio: .file(wa
 
 Video goes in as frames. `VideoFrameSampler` samples them, and `respond` takes them as `images:`.
 
-The Easy-mode catalog also includes `.qwen3_0_6B` for text-only chat.
+From version 0.5.0, `LiteRTChat(.qwen3_0_6B)` runs Qwen3 0.6B, a text-only model with a 343 MB download.
 
 ## FM mode: a backend for Apple's Foundation Models API
 
@@ -102,6 +102,7 @@ With no model option, download and use Gemma 4 E2B.
 
   --model <path>       Use a local .litertlm file.
   --hf <repo> <file>   Download a .litertlm file from Hugging Face.
+  --catalog <name>     Use gemma4-e2b or qwen3-0.6b (text only).
   --image <path>       Attach a PNG or JPEG to the first prompt.
   --max-tokens <n>     Limit generated tokens per answer.
   --help               Show this help.
@@ -129,13 +130,15 @@ open LiteRTDemo.xcodeproj       # set your DEVELOPMENT_TEAM, run on a device
 
 Gemma 4 E2B is about 2.6 GB, so don't commit it or bundle it in your app. By default, the package downloads the `.litertlm` on first launch into `Application Support/LiteRTModels`, excluded from iCloud backup, and reuses it afterward.
 
-Any `.litertlm` on Hugging Face works:
+Any `.litertlm` on Hugging Face loads the same way:
 
 ```swift
 let chat = try await LiteRTChat(
     huggingFaceRepo: "litert-community/gemma-4-E4B-it-litert-lm",
     fileName: "gemma-4-E4B-it.litertlm")   // text-only by default; pass modalities: .all if it has them
 ```
+
+On an iPhone 18 Pro with `modalities: .all`, this Gemma 4 E4B file answered text in the first chat of one process, and audio in the first chat of another. Its image turn failed, and a second chat in the same process could not be created: see [Runs on LiteRT-LM v0.20.1](docs/verified-on-device.md#runs-on-litert-lm-v0201).
 
 To load a file that is already on the device:
 
@@ -153,7 +156,7 @@ let session = LanguageModelSession(model: model)
 - iOS 16+ / macOS 13+ for Easy mode. FM mode requires the iOS 27 SDK.
 - An iPhone or a Mac for Metal GPU inference, not the Simulator.
 - No memory entitlement: the sample app has none.
-- Version 0.4.0 runs LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
+- Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
 
 ## Documentation
 

@@ -2,7 +2,7 @@
 
 > Gemma 4 on iPhone as a Swift package: one dependency line, five lines to a streaming chat on the Metal GPU, in-app model download, text + image + audio. Also a backend for Apple's Foundation Models API (iOS 27). Wraps Google's LiteRT-LM runtime. Community package, not affiliated with Google or Apple.
 
-Pin `from: "0.4.0"`, product `LiteRTFoundation`. This runs LiteRT-LM v0.20.1 (C API 1.1.0). Tag 0.3.1 runs LiteRT-LM v0.19.1. Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0. Measured on an iPhone 18 Pro (iOS 27.2) with LiteRT-LM v0.19.0: about 88 tok/s decode (warm), about 507 MB footprint for `LiteRTChat(.gemma4_E2B)`.
+Pin `from: "0.5.0"`, product `LiteRTFoundation`. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1 (C API 1.1.0); `.qwen3_0_6B` needs 0.5.0. Tag 0.3.1 runs LiteRT-LM v0.19.1. Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0. Measured on an iPhone 18 Pro (iOS 27.2) with LiteRT-LM v0.19.0: about 88 tok/s decode (warm), about 507 MB footprint for `LiteRTChat(.gemma4_E2B)`.
 
 ```swift
 import LiteRTFoundation
@@ -30,7 +30,7 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 ## Examples
 
 - [Samples/LiteRTDemo](https://github.com/john-rocky/swift-litert-lm/tree/main/Samples/LiteRTDemo): SwiftUI chat with photo, microphone and video attachments, an FM API screen (guided generation and tool calling), and a model picker (catalog, Hugging Face repo, local file).
-- [Sources/litert-chat](https://github.com/john-rocky/swift-litert-lm/tree/main/Sources/litert-chat): a macOS command line chat. From a clone, `swift run litert-chat "<prompt>"` downloads Gemma 4 E2B on the first run; `--model` and `--hf` pick another `.litertlm`, `--image` attaches a PNG or JPEG, `--max-tokens` caps the answer.
+- [Sources/litert-chat](https://github.com/john-rocky/swift-litert-lm/tree/main/Sources/litert-chat): a macOS command line chat. From a clone, `swift run litert-chat "<prompt>"` downloads Gemma 4 E2B on the first run; `--catalog qwen3-0.6b` picks the text-only Qwen3 0.6B, `--model` and `--hf` pick another `.litertlm`, `--image` attaches a PNG or JPEG, `--max-tokens` caps the answer.
 
 ## Related
 
