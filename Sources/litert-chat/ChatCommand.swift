@@ -73,8 +73,8 @@ struct ChatCommand {
           prewarm: false, onDownloadProgress: progress)
       } catch LiteRTChatError.insufficientMemory {
         throw CommandError("This Mac does not have enough memory to load the model.")
-      } catch is LiteRTLMError {
-        throw CommandError("Could not load the LiteRT-LM model.")
+      } catch let error as LiteRTLMError {
+        throw CommandError("Could not load the LiteRT-LM model: \(error.localizedDescription)")
       } catch {
         throw CommandError("Could not download the model from Hugging Face.")
       }
@@ -135,9 +135,12 @@ struct ChatCommand {
       throw CommandError("The model file is not a LiteRT-LM model.")
     }
     do {
-      return try await LiteRTChat(modelFileURL: file, modalities: modalities, prewarm: false)
+      // Load by the given path: the runtime tells the format from the file name, and a symlink's
+      // target (a Hugging Face cache blob) has no `.litertlm` extension.
+      return try await LiteRTChat(modelFileURL: url, modalities: modalities, prewarm: false)
     } catch {
-      throw CommandError("Could not load the LiteRT-LM model.")
+      // Keep the runtime's own reason: without it a load failure cannot be told apart.
+      throw CommandError("Could not load the LiteRT-LM model: \(error.localizedDescription)")
     }
   }
 
