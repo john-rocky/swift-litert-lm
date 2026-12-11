@@ -1,8 +1,8 @@
 // LiteRTDemo — "FM API" mode (one demo per screen).
 //
 // Shows that LiteRT-LM is driven through Apple's *real* Foundation Models API —
-// the same `LanguageModelSession` used for Apple Intelligence, but the model is
-// Google's Gemma 4 via LiteRT, 100% on-device.
+// the same `LanguageModelSession` used for Apple Intelligence, with a catalog
+// model running on-device through LiteRT.
 //
 // A menu lists three demos; each opens its own full screen that leads with *why*
 // the feature matters, shows the Swift contract, takes an editable prompt (type
@@ -113,8 +113,13 @@ struct LocationLookupTool: FoundationModels.Tool {
 
 @available(iOS 27.0, macOS 27.0, *)
 struct FMModeView: View {
+  let catalogModel: LiteRTModel
   @StateObject private var vm = FMViewModel()
   @Environment(\.dismiss) private var dismiss
+
+  init(catalogModel: LiteRTModel) {
+    self.catalogModel = catalogModel
+  }
 
   var body: some View {
     NavigationStack {
@@ -123,27 +128,27 @@ struct FMModeView: View {
           VStack(alignment: .leading, spacing: 8) {
             Label("Apple's Foundation Models API", systemImage: "cpu")
               .font(.headline)
-            Text("The same `LanguageModelSession` as Apple Intelligence — but the "
-              + "model is Google's Gemma 4 via LiteRT, 100% on-device. Only the "
-              + "`model:` argument is LiteRT-specific.")
+            Text("`LanguageModelSession` runs \(catalogModel.demoDisplayName) on-device through LiteRT.")
               .font(.caption).foregroundStyle(.secondary)
           }
           .padding(.vertical, 4)
         }
 
-        Section("Record a demo") {
-          NavigationLink { FMShowcaseView(variant: .offline) } label: {
-            menuRow("record.circle", "One-take showcase · offline",
-              "Airplane-Mode cut — Gemma runs your iPhone")
-          }
-          NavigationLink { FMShowcaseView(variant: .story) } label: {
-            menuRow("figure.run", "One-take showcase · story",
-              "An evening run with Gemma — coach persona, weekly plan")
+        if catalogModel == .gemma4_E2B {
+          Section("Record a demo") {
+            NavigationLink { FMShowcaseView(variant: .offline) } label: {
+              menuRow("record.circle", "One-take showcase · offline",
+                "Airplane-Mode cut — Gemma runs your iPhone")
+            }
+            NavigationLink { FMShowcaseView(variant: .story) } label: {
+              menuRow("figure.run", "One-take showcase · story",
+                "An evening run with Gemma — coach persona, weekly plan")
+            }
           }
         }
 
         Section("Pick a demo") {
-          NavigationLink { TextDemoView(vm: vm) } label: {
+          NavigationLink { TextDemoView(vm: vm, modelName: catalogModel.demoDisplayName) } label: {
             menuRow("text.bubble", "Plain text",
               "respond(to:) — same call as Apple's own model")
           }
@@ -173,7 +178,7 @@ struct FMModeView: View {
         ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
       }
     }
-    .task { await vm.load() }
+    .task { await vm.load(catalogModel) }
   }
 
   private func menuRow(_ icon: String, _ title: String, _ subtitle: String) -> some View {
@@ -193,14 +198,14 @@ struct FMModeView: View {
 @available(iOS 27.0, macOS 27.0, *)
 struct TextDemoView: View {
   @ObservedObject var vm: FMViewModel
+  let modelName: String
   @FocusState private var focused: Bool
 
   var body: some View {
     DemoScaffold(
       title: "Plain text", focused: $focused,
-      why: "The exact call you'd make to Apple's built-in model — "
-        + "`session.respond(to:)`. The only difference is `model:`; here it's "
-        + "Gemma 4, running on-device.",
+      why: "`session.respond(to:)` uses the same API as Apple's built-in model. "
+        + "This session runs \(modelName) on-device.",
       code: "let session = LanguageModelSession(model: model)\n"
         + "let answer  = try await session.respond(to: prompt)",
       prompt: $vm.textPrompt, running: vm.running == .text, ready: vm.isReady,
@@ -506,14 +511,14 @@ final class FMViewModel: ObservableObject {
 
   private var model: LiteRTLanguageModel?
 
-  func load() async {
+  func load(_ catalogModel: LiteRTModel) async {
     guard model == nil else { return }
     // FM mode doesn't display tok/s; disabling the benchmark counters also avoids
     // the engine's no-sampler prewarm tripping `output_buffer_dup` if Easy mode
     // left the global benchmark flag on.
     ExperimentalFlags.enableBenchmark = false
     do {
-      self.model = try await LiteRTLanguageModel(.gemma4_E2B)
+      self.model = try await LiteRTLanguageModel(catalogModel)
       isReady = true
     } catch {
       loadError = error.localizedDescription

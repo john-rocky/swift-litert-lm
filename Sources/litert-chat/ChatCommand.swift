@@ -63,16 +63,18 @@ struct ChatCommand {
     let progress: @Sendable (ModelDownloader.Progress) -> Void = { console.progress($0) }
 
     switch source {
-    case .catalog:
+    case .catalog(let model):
       let directory = try modelDirectory()
       let lock = try DownloadLock(directory: directory)
       defer { lock.close() }
       do {
         return try await LiteRTChat(
-          .gemma4_E2B, modalities: modalities, storageDirectory: directory,
+          model, modalities: modalities, storageDirectory: directory,
           prewarm: false, onDownloadProgress: progress)
       } catch LiteRTChatError.insufficientMemory {
         throw CommandError("This Mac does not have enough memory to load the model.")
+      } catch let error as LiteRTChatError {
+        throw CommandError(error.localizedDescription)
       } catch let error as LiteRTLMError {
         throw CommandError("Could not load the LiteRT-LM model: \(error.localizedDescription)")
       } catch {
@@ -158,7 +160,7 @@ struct ChatCommand {
 }
 
 private enum ModelSource {
-  case catalog
+  case catalog(LiteRTModel)
   case local(String)
   case huggingFace(repo: String, file: String)
 }
@@ -175,13 +177,15 @@ private struct Options {
 
       --model <path>       Use a local .litertlm file.
       --hf <repo> <file>   Download a .litertlm file from Hugging Face.
+      --catalog <name>     Use gemma4-e2b or qwen3-0.6b (text only).
       --image <path>       Attach a PNG or JPEG to the first prompt.
       --max-tokens <n>     Limit generated tokens per answer.
       --help               Show this help.
       --                   Treat the following argument as the prompt.
     """
 
-  var source: ModelSource = .catalog
+  private var selectedSource: ModelSource?
+  var source: ModelSource { selectedSource ?? .catalog(.gemma4_E2B) }
   var imagePath: String?
   var maxTokens: Int?
   var prompt: String?
@@ -207,6 +211,12 @@ private struct Options {
         parseOptions = false
       case (true, "--model"):
         try select(.local(value(for: "--model")))
+      case (true, "--catalog"):
+        switch try value(for: "--catalog") {
+        case "gemma4-e2b": try select(.catalog(.gemma4_E2B))
+        case "qwen3-0.6b": try select(.catalog(.qwen3_0_6B))
+        default: throw CommandError("Choose gemma4-e2b or qwen3-0.6b with --catalog.")
+        }
       case (true, "--hf"):
         let repo = try value(for: "--hf")
         let file = try value(for: "--hf")
@@ -237,10 +247,10 @@ private struct Options {
   }
 
   private mutating func select(_ model: ModelSource) throws {
-    guard case .catalog = source else {
-      throw CommandError("Choose only one model with --model or --hf.")
+    guard selectedSource == nil else {
+      throw CommandError("Choose only one model with --catalog, --model or --hf.")
     }
-    source = model
+    selectedSource = model
   }
 
   private static func validRelativePath(_ path: String) -> Bool {

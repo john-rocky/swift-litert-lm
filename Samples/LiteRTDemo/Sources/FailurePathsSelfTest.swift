@@ -1,8 +1,7 @@
 // LiteRTDemo — what an app sees when things go wrong, plus a two-turn chat.
 //
 // Launch with LITERT_FAILURES=1 for every failure path, or a comma list of ids
-// (a,b1,b2,b3,c,d,e) for some of them. LITERT_CHAT_CHECK=1 adds the chat leg:
-// two turns on `LiteRTChat(.gemma4_E2B)`, the second referring to the first.
+// (a,b1,b2,b3,c,d,e) for some of them.
 // LITERT_MODEL_PATH points at a model file already on disk instead of the app's
 // storage directory (a macOS test tool has no app container).
 //
@@ -27,22 +26,31 @@ enum FailurePathsSelfTest {
     environment["LITERT_FAILURES"] != nil || environment["LITERT_CHAT_CHECK"] != nil
   }
 
+  /// `LITERT_CHAT_CHECK=1` checks two Gemma turns. Use
+  /// `LITERT_CHAT_CHECK=qwen3_0_6B` to check two Qwen turns and attachment rejection.
   static func run() async {
     log("start — device=\(deviceName()) OS=\(ProcessInfo.processInfo.operatingSystemVersionString)")
-    let model: URL
-    do {
-      model = try await realModelURL()
-      log("model \(model.path)")
-    } catch {
-      log("FATAL could not obtain model: \(error.localizedDescription)")
-      return
+    let catalogModel = environment["LITERT_CHAT_CHECK"].flatMap(LiteRTModel.init(rawValue:))
+      ?? .gemma4_E2B
+    // The failure paths always run on Gemma 4 E2B, whichever model the chat leg names.
+    let needsGemma = environment["LITERT_FAILURES"] != nil || catalogModel == .gemma4_E2B
+    var gemma: URL?
+    if needsGemma {
+      do {
+        let url = try await realModelURL(for: .gemma4_E2B)
+        gemma = url
+        log("model \(url.path)")
+      } catch {
+        log("FATAL could not obtain model: \(error.localizedDescription)")
+        return
+      }
     }
 
     if environment["LITERT_CHAT_CHECK"] != nil {
-      await guarded("chat") { await chatCheck(model: model) }
+      await guarded("chat") { await chatCheck(catalogModel) }
     }
 
-    if let selection = environment["LITERT_FAILURES"] {
+    if let selection = environment["LITERT_FAILURES"], let model = gemma {
       let ids = selection == "1" ? nil : Set(selection.split(separator: ",").map(String.init))
       let scratch = FileManager.default.temporaryDirectory
         .appendingPathComponent("litert-failure-paths-\(UUID().uuidString)", isDirectory: true)
@@ -242,20 +250,43 @@ enum FailurePathsSelfTest {
 
   // MARK: Chat
 
-  private static func chatCheck(model: URL) async {
+  private static func chatCheck(_ model: LiteRTModel) async {
     do {
-      let storage: URL? = environment["LITERT_MODEL_PATH"] == nil ? nil : model.deletingLastPathComponent()
-      let chat = try await LiteRTChat(.gemma4_E2B, storageDirectory: storage, enableBenchmark: true)
+      let benchmark = model == .gemma4_E2B
+      // LITERT_MODEL_PATH names the Gemma file; its folder is the storage directory.
+      let storage: URL? = environment["LITERT_MODEL_PATH"].map {
+        URL(fileURLWithPath: $0).deletingLastPathComponent()
+      }
+      let chat = try await LiteRTChat(model, storageDirectory: storage, enableBenchmark: benchmark)
       var worked = true
+      if model.supportedModalities.isEmpty {
+        worked = chat.modalities.isEmpty
+        do {
+          _ = try await chat.respond("Describe this image.", image: Data())
+          worked = false
+        } catch LiteRTChatError.unsupportedImageInput {
+          log("chat rejected image input")
+        }
+        do {
+          _ = try await chat.respond("Transcribe this audio.", audio: .data(Data()))
+          worked = false
+        } catch LiteRTChatError.unsupportedAudioInput {
+          log("chat rejected audio input")
+        }
+      }
       let turns = [
         "Name one primary color. Answer with the color only.",
         "Which color did you just name? Answer in one short sentence.",
       ]
       for (index, prompt) in turns.enumerated() {
         let reply = try await chat.respond(prompt)
-        let info = try chat.lastBenchmark()
         worked = worked && !reply.isEmpty
-          && info.lastDecodeTokenCount < LiteRTModel.gemma4_E2B.defaultMaxTokens
+        if !benchmark {
+          log("chat turn \(index + 1): \(oneLine(reply))")
+          continue
+        }
+        let info = try chat.lastBenchmark()
+        worked = worked && info.lastDecodeTokenCount < model.defaultMaxTokens
         log(String(
           format: "chat turn %d: %@ · decode %d tok · %.1f tok/s · footprint %.0f MB",
           index + 1, oneLine(reply), info.lastDecodeTokenCount, info.lastDecodeTokensPerSecond,
@@ -271,9 +302,9 @@ enum FailurePathsSelfTest {
 
   // MARK: Helpers
 
-  private static func realModelURL() async throws -> URL {
+  private static func realModelURL(for model: LiteRTModel) async throws -> URL {
     if let path = environment["LITERT_MODEL_PATH"] { return URL(fileURLWithPath: path) }
-    return URL(fileURLWithPath: try await LiteRTChat.ensureModel(.gemma4_E2B))
+    return URL(fileURLWithPath: try await LiteRTChat.ensureModel(model))
   }
 
   /// Give the native engine a moment to free GPU memory before the next one loads.

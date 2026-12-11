@@ -27,11 +27,14 @@ enum G1SelfTest {
     fflush(stdout)
   }
 
+  /// `LITERT_G1_TEST=1` uses Gemma. Use `LITERT_G1_TEST=qwen3_0_6B` for Qwen.
   static func run() async {
     log("start — Foundation Models custom-backend gate")
     do {
-      let model = try await LiteRTLanguageModel(.gemma4_E2B)
-      log("LiteRTLanguageModel(.gemma4_E2B) created")
+      let catalogModel = ProcessInfo.processInfo.environment["LITERT_G1_TEST"]
+        .flatMap(LiteRTModel.init(rawValue:)) ?? .gemma4_E2B
+      let model = try await LiteRTLanguageModel(catalogModel)
+      log("LiteRTLanguageModel(.\(catalogModel.rawValue)) created")
 
       let session = LanguageModelSession(model: model)
       log("LanguageModelSession(model:) created — driving a non-Apple executor")
@@ -49,7 +52,8 @@ enum G1SelfTest {
       }
       log("streamResponse() final → \(last.replacingOccurrences(of: "\n", with: " "))")
 
-      log("PASS — LiteRT-LM drives the Foundation Models API")
+      let answered = !response.content.isEmpty && !last.isEmpty
+      log(answered ? "PASS — LiteRT-LM drives the Foundation Models API" : "FAILED: empty reply")
     } catch {
       log("FAILED: \(error.localizedDescription)")
     }

@@ -238,9 +238,7 @@ public final class LiteRTExecutor: LanguageModelExecutor {
       throw LanguageModelError.unsupportedCapability(
         .init(
           capability: .vision,
-          debugDescription:
-            "This LiteRT-LM model has no vision backend; create it with a "
-            + "`visionBackend` to send image attachments."))
+          debugDescription: "This model does not support image attachments."))
     }
   }
 

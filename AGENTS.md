@@ -15,6 +15,7 @@ Community package, not affiliated with Google or Apple. Use the `LiteRTFoundatio
 | Task | API | Where |
 |---|---|---|
 | Streaming chat with Gemma 4 on a device | `LiteRTChat(.gemma4_E2B)` then `chat.stream(_:)` | README "Quickstart (Easy mode)" |
+| Text-only streaming chat with Qwen3 0.6B | `LiteRTChat(.qwen3_0_6B)` then `chat.stream(_:)` | README "Quickstart (Easy mode)" |
 | The same with a photo, or with audio | `LiteRTChat(.gemma4_E2B, modalities: .textImage)` or `.all`, then `respond(_:image:)` / `respond(_:audio:)` | README "Quickstart (Easy mode)" |
 | Tool calling, `@Generable`, or an existing `LanguageModelSession` on an open model | `LiteRTLanguageModel(.gemma4_E2B)` then `LanguageModelSession(model:)`; Apple's API is unchanged | README "FM mode" |
 | An open model through [AnyLanguageModel](https://github.com/huggingface/AnyLanguageModel)'s `LanguageModelSession` on iOS 17+ / macOS 14+, with `@Generable` output through LiteRT-LM's constrained decoding | `LiteRTLMLanguageModel(.gemma4_E2B)` from [anylanguagemodel-litert-lm](https://github.com/john-rocky/anylanguagemodel-litert-lm), then `LanguageModelSession(model:)` | anylanguagemodel-litert-lm README "Quickstart" and "Structured output" |

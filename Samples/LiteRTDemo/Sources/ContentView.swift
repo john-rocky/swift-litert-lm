@@ -78,7 +78,7 @@ struct ContentView: View {
           await LiteRTLanguageModel.releaseCachedEngines()  // free FM engine first
           await vm.loadIfNeeded()                           // then reload Easy chat
         }
-      }) { FMModeView() }
+      }) { FMModeView(catalogModel: vm.source.catalogModel ?? .gemma4_E2B) }
     } else {
       base
     }
@@ -161,15 +161,19 @@ struct ContentView: View {
     VStack(spacing: 6) {
       attachmentChips
       HStack(spacing: 12) {
-        PhotosPicker(selection: $photoItem, matching: .images) {
-          Image(systemName: "photo.on.rectangle")
+        if vm.supportsImages {
+          PhotosPicker(selection: $photoItem, matching: .images) {
+            Image(systemName: "photo.on.rectangle")
+          }
+          PhotosPicker(selection: $videoItem, matching: .videos) {
+            Image(systemName: "video")
+          }
         }
-        PhotosPicker(selection: $videoItem, matching: .videos) {
-          Image(systemName: "video")
-        }
-        Button { Task { await vm.toggleRecording() } } label: {
-          Image(systemName: vm.isRecording ? "stop.circle.fill" : "mic")
-            .foregroundStyle(vm.isRecording ? Color.red : Color.accentColor)
+        if vm.supportsAudio {
+          Button { Task { await vm.toggleRecording() } } label: {
+            Image(systemName: vm.isRecording ? "stop.circle.fill" : "mic")
+              .foregroundStyle(vm.isRecording ? Color.red : Color.accentColor)
+          }
         }
         TextField("Message", text: $input, axis: .vertical)
           .textFieldStyle(.plain).lineLimit(1...5)
@@ -272,8 +276,7 @@ private struct MessageBubble: View {
 
 // MARK: - Model picker
 
-/// Choose the model: the bundled, device-verified Gemma 4 E2B, any Hugging Face
-/// `.litertlm` repo (downloaded on first use), or a local `.litertlm` file. Also
+/// Choose a catalog model, a Hugging Face `.litertlm` repo, or a local file. Also
 /// lists the `.litertlm` files already on the device so they can be deleted to
 /// reclaim storage.
 private struct ModelPickerView: View {
@@ -301,8 +304,8 @@ private struct ModelPickerView: View {
 
   /// Enumerate the `.litertlm` files on disk: user files pushed into Documents
   /// (via `devicectl device copy to … --destination Documents/X.litertlm`) and
-  /// models downloaded into Application Support (Hugging Face fetches + the
-  /// bundled Gemma). Documents files load with one tap; both can be deleted.
+  /// models downloaded into Application Support. Documents files load with
+  /// one tap. Either kind of file can be deleted.
   private func scanOnDeviceModels() {
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     docsModels = litertlmFiles(in: docs)
@@ -334,9 +337,19 @@ private struct ModelPickerView: View {
   var body: some View {
     NavigationStack {
       List {
-        Section("Bundled (device-verified)") {
-          Button { pick(.bundledE2B) } label: {
-            row("Gemma 4 E2B", "text · image · audio · ~2.6 GB", selected: vm.source == .bundledE2B)
+        Section("Catalog") {
+          ForEach(LiteRTModel.allCases, id: \.self) { model in
+            let source = ChatViewModel.ModelSource.catalog(model)
+            let size = ByteCountFormatter.string(
+              fromByteCount: model.approximateBytes, countStyle: .file)
+            let supported = model.supportedModalities
+            let modalities = [
+              "text", supported.contains(.vision) ? "image" : nil,
+              supported.contains(.audio) ? "audio" : nil,
+            ].compactMap { $0 }.joined(separator: " · ")
+            Button { pick(source) } label: {
+              row(source.displayName, "\(modalities) · \(size)", selected: vm.source == source)
+            }
           }
         }
 
@@ -380,8 +393,7 @@ private struct ModelPickerView: View {
           } header: {
             Text("Downloaded models")
           } footer: {
-            Text("Models fetched from Hugging Face and the bundled Gemma 4 land here. "
-              + "Delete to free space — they re-download the next time you pick them.")
+            Text("Delete to free space. Models download again the next time you pick them.")
           }
         }
 
@@ -565,29 +577,41 @@ private struct ModelPickerView: View {
 
 // MARK: - View model
 
+extension LiteRTModel {
+  var demoDisplayName: String {
+    switch self {
+    case .gemma4_E2B: return "Gemma 4 E2B"
+    case .qwen3_0_6B: return "Qwen3 0.6B"
+    }
+  }
+}
+
 @MainActor
 final class ChatViewModel: ObservableObject {
   enum Phase: Equatable { case idle, loading(Double), ready, error(String) }
 
-  /// Where the model comes from. The bundled E2B is the verified default; the
-  /// other two let you run *any* LiteRT-LM model — downloaded from a Hugging Face
-  /// repo, or loaded from a local `.litertlm`.
+  /// Where the model comes from. Gemma 4 E2B is the default catalog model.
   enum ModelSource: Equatable {
-    case bundledE2B
+    case catalog(LiteRTModel)
     case huggingFace(repo: String, file: String, multimodal: Bool)
     case localFile(URL, multimodal: Bool)
 
     var displayName: String {
       switch self {
-      case .bundledE2B: return "Gemma 4 E2B"
+      case .catalog(let model): return model.demoDisplayName
       case .huggingFace(_, let file, _): return file.replacingOccurrences(of: ".litertlm", with: "")
       case .localFile(let url, _): return url.deletingPathExtension().lastPathComponent
       }
     }
+
+    var catalogModel: LiteRTModel? {
+      if case .catalog(let model) = self { return model }
+      return nil
+    }
   }
 
   @Published var phase: Phase = .idle
-  @Published var source: ModelSource = .bundledE2B
+  @Published var source: ModelSource = .catalog(.gemma4_E2B)
   @Published var messages: [ChatMessage] = []
   @Published var attachedImage: Data?
   @Published var attachedVideoFrames: [Data]?
@@ -604,6 +628,8 @@ final class ChatViewModel: ObservableObject {
   private let recorder = AudioRecorder()
 
   var isReady: Bool { if case .ready = phase { return true } else { return false } }
+  var supportsImages: Bool { chat?.modalities.contains(.vision) == true }
+  var supportsAudio: Bool { chat?.modalities.contains(.audio) == true }
 
   func canSend(text: String) -> Bool {
     guard isReady, !isGenerating, !isRecording else { return false }
@@ -628,12 +654,17 @@ final class ChatViewModel: ObservableObject {
 
   var isLoading: Bool { if case .loading = phase { return true } else { return false } }
 
-  /// Tear down the current model and load a different source (bundled / Hugging
+  /// Tear down the current model and load a different source (catalog / Hugging
   /// Face / local file). Chat history is kept. Refuses while a load is in
   /// flight — starting a second multi-GB engine load next to a hung first one
   /// is a guaranteed jetsam.
   func switchModel(to newSource: ModelSource) async {
     guard !isGenerating, !isLoading else { return }
+    // The microphone button goes away with the model, so a recording must not outlive it.
+    if isRecording {
+      recorder.stop()
+      isRecording = false
+    }
     releaseEngine()
     source = newSource
     await load(newSource)
@@ -658,13 +689,13 @@ final class ChatViewModel: ObservableObject {
       do {
         let loaded: LiteRTChat
         switch src {
-        case .bundledE2B:
+        case .catalog(let model):
           // No prewarm at launch: the init-time warmup conversation is the
           // prime suspect for the relaunch hang (engine conversation creation
           // can block indefinitely while a previous instance's memory is
           // reclaimed). First-turn TTFT pays a little instead.
           loaded = try await LiteRTChat(
-            .gemma4_E2B, modalities: .all, enableBenchmark: true, prewarm: false,
+            model, modalities: model.supportedModalities, enableBenchmark: true, prewarm: false,
             onDownloadProgress: onProgress)
         case .huggingFace(let repo, let file, let multimodal):
           // Match the conservative config the on-device self-test uses for converted
@@ -705,6 +736,15 @@ final class ChatViewModel: ObservableObject {
           }
         }
         self.chat = loaded
+        if !supportsImages {
+          attachedImage = nil
+          clearVideo()
+        }
+        if !supportsAudio {
+          if isRecording { recorder.stop() }
+          isRecording = false
+          attachedAudioURL = nil
+        }
         phase = .ready
         break
       } catch {
@@ -780,15 +820,17 @@ final class ChatViewModel: ObservableObject {
   // MARK: Attachments
 
   func attachPhoto(_ item: PhotosPickerItem?) async {
-    guard let item else { return }
-    if let data = try? await item.loadTransferable(type: Data.self) { attachedImage = data }
+    guard supportsImages, let item else { return }
+    if let data = try? await item.loadTransferable(type: Data.self), supportsImages {
+      attachedImage = data
+    }
   }
 
   func attachVideo(_ item: PhotosPickerItem?) async {
-    guard let item else { return }
+    guard supportsImages, let item else { return }
     guard let movie = try? await item.loadTransferable(type: Movie.self) else { return }
     if let frames = try? await VideoFrameSampler.sampleFrames(from: movie.url, count: 4),
-      !frames.isEmpty {
+      !frames.isEmpty, supportsImages {
       attachedVideoFrames = frames
       attachedVideoThumb = frames.first
     }
@@ -802,7 +844,7 @@ final class ChatViewModel: ObservableObject {
       attachedAudioURL = recorder.stop()
       isRecording = false
     } else {
-      guard await recorder.requestPermission() else { return }
+      guard supportsAudio, await recorder.requestPermission(), supportsAudio else { return }
       if recorder.start() { isRecording = true }
     }
   }
@@ -973,6 +1015,10 @@ final class ChatViewModel: ObservableObject {
     }
     await send("In one short sentence, what can you do?")
     try? await Task.sleep(nanoseconds: 600_000_000)
+    guard supportsImages else {
+      await send("Give one example in a short sentence.")
+      return
+    }
     if let url = Bundle.main.url(forResource: "apple", withExtension: "png"),
       let data = try? Data(contentsOf: url) {
       attachedImage = data

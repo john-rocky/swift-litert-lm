@@ -39,12 +39,21 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   /// E2B variant whose vision path actually works on iOS.
   case gemma4_E2B
 
+  /// Qwen3 0.6B, text only. Licensed under `apache-2.0` with ungated access.
+  /// The model can emit a thinking block before its answer.
+  /// On an iPhone 18 Pro with LiteRT-LM v0.20.1, the file loaded through
+  /// `LiteRTChat(modelFileURL:)` answered two turns in one chat, a turn in a
+  /// new chat, and a turn in a new chat after cancellation. The measured
+  /// footprint was about 390 to 510 MB.
+  case qwen3_0_6B
+
   // MARK: Download coordinates
 
   /// Hugging Face repository id hosting the `.litertlm` file.
   public var huggingFaceRepo: String {
     switch self {
     case .gemma4_E2B: return "litert-community/gemma-4-E2B-it-litert-lm"
+    case .qwen3_0_6B: return "litert-community/Qwen3-0.6B"
     }
   }
 
@@ -54,6 +63,7 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   public var fileName: String {
     switch self {
     case .gemma4_E2B: return "gemma-4-E2B-it.litertlm"
+    case .qwen3_0_6B: return "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
     }
   }
 
@@ -61,50 +71,54 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   public var approximateBytes: Int64 {
     switch self {
     case .gemma4_E2B: return 2_590_000_000
+    case .qwen3_0_6B: return 343_490_560
     }
   }
 
   // MARK: Device-safety defaults
 
-  /// Modalities this model can serve.
+  /// Extra modalities this model can serve. An empty set means text only.
   public var supportedModalities: Modality {
     switch self {
     case .gemma4_E2B: return .all
+    case .qwen3_0_6B: return []
     }
   }
 
-  /// Default modalities Easy mode brings up when the caller doesn't specify —
-  /// kept to text+image so the first-token path stays light.
+  /// Extra modalities Easy mode enables by default, alongside text.
   public var defaultModalities: Modality {
     switch self {
     case .gemma4_E2B: return .textImage
+    case .qwen3_0_6B: return []
     }
   }
 
-  /// Backend for the vision tower. On iOS the Metal GPU delegate fails to prepare
-  /// the vision encoder's STABLEHLO_COMPOSITE op (createConversation → INTERNAL
-  /// error), so we run the encoder on CPU/XNNPACK. It's a ~224 MB graph invoked
-  /// once per image, so CPU is acceptable. Verified on device (G0).
+  /// Backend used only when a supported vision tower is enabled.
+  /// On iOS, Gemma uses CPU/XNNPACK for vision because the Metal GPU delegate
+  /// fails to prepare the encoder's STABLEHLO_COMPOSITE op. The encoder's
+  /// ~224 MB graph runs once per image. Verified on device (G0).
   public var visionBackend: Backend {
     switch self {
-    case .gemma4_E2B: return .cpu()
+    case .gemma4_E2B, .qwen3_0_6B: return .cpu()
     }
   }
 
-  /// Backend for the audio tower. Gemma 4 E2B's audio encoder is *CPU-constrained*
+  /// Backend used only when a supported audio tower is enabled.
+  /// Gemma 4 E2B's audio encoder is *CPU-constrained*
   /// in the `.litertlm` (section_backend_constraint: cpu) — passing GPU makes the
   /// engine refuse to initialize. Verified on device (G0).
   public var audioBackend: Backend {
     switch self {
-    case .gemma4_E2B: return .cpu()
+    case .gemma4_E2B, .qwen3_0_6B: return .cpu()
     }
   }
 
   /// A conservative ceiling on the sum of input+output tokens (KV-cache size).
-  /// Large enough for real chat, small enough to stay memory-safe on phones.
+  /// For Qwen3 0.6B, 2,048 matches the local-file initializer's default and
+  /// leaves room for short turns and thinking tokens while limiting KV-cache size.
   public var defaultMaxTokens: Int {
     switch self {
-    case .gemma4_E2B: return 2048
+    case .gemma4_E2B, .qwen3_0_6B: return 2048
     }
   }
 
@@ -114,14 +128,17 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   public var defaultVisualTokenBudget: Int32? {
     switch self {
     case .gemma4_E2B: return 280
+    case .qwen3_0_6B: return nil
     }
   }
 
   /// Minimum physical RAM (bytes) we consider safe to load this model on.
-  /// Below this, Easy mode refuses rather than letting the OS jetsam mid-run.
+  /// For Qwen3 0.6B, the 2 GB cutoff leaves headroom for the app and OS above
+  /// the observed 390 to 510 MB footprint. The cutoff is a conservative default.
   public var minimumDeviceRAM: Int64 {
     switch self {
     case .gemma4_E2B: return 7_000_000_000  // ~ comfortably above the 2.6 GB weights + working set
+    case .qwen3_0_6B: return 2_000_000_000
     }
   }
 

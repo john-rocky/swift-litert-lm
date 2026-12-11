@@ -58,6 +58,8 @@ let answer = try await chat.respond("Transcribe and summarize.", audio: .file(wa
 
 Video goes in as frames. `VideoFrameSampler` samples them, and `respond` takes them as `images:`.
 
+The Easy-mode catalog also includes `.qwen3_0_6B` for text-only chat.
+
 ## FM mode: a backend for Apple's Foundation Models API
 
 Apple opened Foundation Models to custom backends in iOS 27. `LiteRTLanguageModel` drives LiteRT-LM through `LanguageModelSession(model:)`, with `@Generable` output, tool calling and image attachments:

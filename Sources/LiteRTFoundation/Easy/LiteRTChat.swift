@@ -47,8 +47,8 @@ public final class LiteRTChat {
   ///
   /// - Parameters:
   ///   - model: Which catalog model to run.
-  ///   - modalities: Towers to enable. Defaults to the model's `defaultModalities`
-  ///     (text+image for Gemma 4 E2B). Requesting an unsupported tower is ignored.
+  ///   - modalities: Towers to enable. Defaults to the model's `defaultModalities`.
+  ///     Requesting an unsupported vision or audio tower throws `LiteRTChatError`.
   ///   - storageDirectory: Where to keep the downloaded model. Defaults to
   ///     Application Support/LiteRTModels (persistent, excluded from backup).
   ///   - allowUnsafeMemory: Bypass the device-RAM safety check. Off by default —
@@ -80,6 +80,11 @@ public final class LiteRTChat {
     prewarm: Bool = true,
     onDownloadProgress: (@Sendable (ModelDownloader.Progress) -> Void)? = nil
   ) async throws {
+    let requested = modalities ?? model.defaultModalities
+    let supported = model.supportedModalities
+    try Self.checkModalities(requested, enabled: supported)
+    let wanted = requested.intersection(supported)
+
     // Memory gate: refuse rather than let the OS kill us partway through a load.
     if !allowUnsafeMemory {
       let ram = Int64(ProcessInfo.processInfo.physicalMemory)
@@ -91,9 +96,6 @@ public final class LiteRTChat {
 
     let path = try await LiteRTChat.ensureModel(
       model, storageDirectory: storageDirectory, onProgress: onDownloadProgress)
-
-    var wanted = modalities ?? model.defaultModalities
-    wanted.formIntersection(model.supportedModalities)
 
     ExperimentalFlags.optIntoExperimentalAPIs()
     if enableBenchmark { ExperimentalFlags.enableBenchmark = true }
@@ -288,7 +290,17 @@ public final class LiteRTChat {
 
   // MARK: Generation
 
+  private static func checkModalities(_ requested: Modality, enabled: Modality) throws {
+    if requested.contains(.vision), !enabled.contains(.vision) {
+      throw LiteRTChatError.unsupportedImageInput
+    }
+    if requested.contains(.audio), !enabled.contains(.audio) {
+      throw LiteRTChatError.unsupportedAudioInput
+    }
+  }
+
   /// Stream a response token-by-token. Each yielded value is the next text delta.
+  /// Iteration throws `LiteRTChatError` if an attachment requires a disabled tower.
   ///
   /// - Parameters:
   ///   - prompt: The user's text.
@@ -306,15 +318,19 @@ public final class LiteRTChat {
     _ prompt: String, image: Data? = nil, images: [Data] = [], audio: AudioInput? = nil,
     maxOutputTokens: Int?
   ) -> AsyncThrowingStream<String, Error> {
-    var contents: [Content] = [.text(prompt)]
-    if let image { contents.append(.imageData(image)) }
-    contents.append(contentsOf: images.map { .imageData($0) })
-    if let audio { contents.append(audio.content) }
-    let message = Message(contents: contents)
-
-    return AsyncThrowingStream { continuation in
+    AsyncThrowingStream { continuation in
       let task = Task {
         do {
+          var requested: Modality = []
+          if image != nil || !images.isEmpty { requested.insert(.vision) }
+          if audio != nil { requested.insert(.audio) }
+          try Self.checkModalities(requested, enabled: modalities)
+
+          var contents: [Content] = [.text(prompt)]
+          if let image { contents.append(.imageData(image)) }
+          contents.append(contentsOf: images.map { .imageData($0) })
+          if let audio { contents.append(audio.content) }
+          let message = Message(contents: contents)
           for try await chunk in conversation.sendMessageStream(
             message, maxOutputTokens: maxOutputTokens
           ) {
@@ -389,6 +405,10 @@ public enum LiteRTChatError: Error, LocalizedError {
   case insufficientMemory(haveBytes: Int64, needBytes: Int64)
   /// `init(modelFileURL:)` was given a path with no file at it.
   case modelFileNotFound(URL)
+  /// The model or chat has no enabled vision tower.
+  case unsupportedImageInput
+  /// The model or chat has no enabled audio tower.
+  case unsupportedAudioInput
 
   public var errorDescription: String? {
     switch self {
@@ -400,6 +420,10 @@ public enum LiteRTChatError: Error, LocalizedError {
         + "To try anyway, pass allowUnsafeMemory: true, or leave out minimumDeviceRAM for a local file."
     case .modelFileNotFound(let url):
       return "No model file found at \(url.path)."
+    case .unsupportedImageInput:
+      return "This chat does not support image input."
+    case .unsupportedAudioInput:
+      return "This chat does not support audio input."
     }
   }
 }

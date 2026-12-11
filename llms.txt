@@ -23,7 +23,7 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 ## API (Sources/LiteRTFoundation)
 
 - [Easy/LiteRTChat.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Easy/LiteRTChat.swift): `LiteRTChat(_:modalities:)`, `stream(_:)`, `respond(_:image:)`, `respond(_:audio:)`, `LiteRTChat(huggingFaceRepo:fileName:)`, `LiteRTChat(modelFileURL:)`.
-- [Easy/ModelCatalog.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Easy/ModelCatalog.swift): the `LiteRTModel` catalog (`.gemma4_E2B`) and `Modality` (`.textImage`, `.all`).
+- [Easy/ModelCatalog.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Easy/ModelCatalog.swift): the `LiteRTModel` catalog (`.gemma4_E2B`, `.qwen3_0_6B` for text only) and `Modality` (`.textImage`, `.all`).
 - [FM/LiteRTLanguageModel.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/FM/LiteRTLanguageModel.swift): `LiteRTLanguageModel`, Apple's `LanguageModel` protocol over LiteRT; use with `LanguageModelSession(model:)`.
 - [Download/ModelDownloader.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Download/ModelDownloader.swift): chunked, resumable, single-flight download into Application Support.
 
