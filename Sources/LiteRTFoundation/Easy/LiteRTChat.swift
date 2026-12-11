@@ -299,6 +299,13 @@ public final class LiteRTChat {
   public func stream(
     _ prompt: String, image: Data? = nil, images: [Data] = [], audio: AudioInput? = nil
   ) -> AsyncThrowingStream<String, Error> {
+    stream(prompt, image: image, images: images, audio: audio, maxOutputTokens: nil)
+  }
+
+  package func stream(
+    _ prompt: String, image: Data? = nil, images: [Data] = [], audio: AudioInput? = nil,
+    maxOutputTokens: Int?
+  ) -> AsyncThrowingStream<String, Error> {
     var contents: [Content] = [.text(prompt)]
     if let image { contents.append(.imageData(image)) }
     contents.append(contentsOf: images.map { .imageData($0) })
@@ -308,7 +315,9 @@ public final class LiteRTChat {
     return AsyncThrowingStream { continuation in
       let task = Task {
         do {
-          for try await chunk in conversation.sendMessageStream(message) {
+          for try await chunk in conversation.sendMessageStream(
+            message, maxOutputTokens: maxOutputTokens
+          ) {
             let delta = chunk.toString
             if !delta.isEmpty { continuation.yield(delta) }
           }

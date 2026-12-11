@@ -33,6 +33,7 @@ let package = Package(
     // The vendored official wrapper, exposed for power users who want the raw
     // LiteRT-LM `Engine` / `Conversation` API.
     .library(name: "LiteRTLM", targets: ["LiteRTLM"]),
+    .executable(name: "litert-chat", targets: ["litert-chat"]),
   ],
   targets: [
     // ── Native runtime (prebuilt, from the official LiteRT-LM releases) ──────
@@ -67,6 +68,13 @@ let package = Package(
       name: "LiteRTFoundation",
       dependencies: ["LiteRTLM"],
       path: "Sources/LiteRTFoundation"
+    ),
+    .executableTarget(
+      name: "litert-chat",
+      dependencies: [
+        "LiteRTFoundation",
+        .target(name: "CLiteRTLM_mac", condition: .when(platforms: [.macOS])),
+      ]
     ),
   ]
 )
