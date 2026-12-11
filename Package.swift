@@ -19,7 +19,7 @@
 
 import PackageDescription
 
-let liteRTLMVersion = "v0.19.1"
+let liteRTLMVersion = "v0.20.1"
 
 let package = Package(
   name: "swift-litert-lm",
@@ -40,13 +40,13 @@ let package = Package(
       name: "CLiteRTLM",
       url:
         "https://github.com/google-ai-edge/LiteRT-LM/releases/download/\(liteRTLMVersion)/CLiteRTLM.xcframework.zip",
-      checksum: "21cf294b3dfdd9c8166b0f7934ed392d5c69c8bfa57cd1a20e341a7d16874017"
+      checksum: "f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28"
     ),
     .binaryTarget(
       name: "CLiteRTLM_mac",
       url:
         "https://github.com/google-ai-edge/LiteRT-LM/releases/download/\(liteRTLMVersion)/CLiteRTLM_mac.xcframework.zip",
-      checksum: "cedd331e78e94bf98ca8f2f28aeb3d543e20277fcd51570c12deed6d49524fb6"
+      checksum: "218b155de9ec297c208033d53644250f535daba7f2338e7830eac4f7c8315095"
     ),
 
     // ── Vendored official Swift wrapper (Apache-2.0, see NOTICE) ─────────────
