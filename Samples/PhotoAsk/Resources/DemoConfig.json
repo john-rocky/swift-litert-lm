@@ -1,0 +1,24 @@
+{
+  "title": "PhotoAsk",
+  "model": {
+    "catalog": "gemma4_E2B",
+    "modalities": "textImage"
+  },
+  "prompts": [
+    {
+      "label": "To-do list",
+      "text": "Turn this into a to-do list. One task per line.",
+      "style": "checklist"
+    },
+    {
+      "label": "Describe",
+      "text": "What is in this photo? Answer in two sentences.",
+      "style": "text"
+    },
+    {
+      "label": "Key facts",
+      "text": "List the key facts in this photo, one per line.",
+      "style": "lines"
+    }
+  ]
+}
