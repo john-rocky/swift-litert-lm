@@ -15,7 +15,9 @@ open PhotoAsk.xcodeproj
 
 Set your development team in Xcode's Signing & Capabilities pane and run on a
 physical device. Metal GPU inference only engages in a signed app on a physical
-device. The iOS Simulator falls back to the CPU.
+device. The iOS Simulator falls back to the CPU. With the default configuration,
+Gemma 4 E2B needs a device with at least 7 GB of RAM; below that, the app shows
+the reason instead of loading it.
 
 ## Configure a demo
 
@@ -101,7 +103,7 @@ Launch with one of the cases `answer`, `no-photo`, `empty-question`,
 `missing-model`, `low-memory` or `two-asks`.
 
 ```sh
-xcrun devicectl device process launch --console --device <UDID> com.example.photoask -PhotoAskSelfTest answer
+xcrun devicectl device process launch --console --device <UDID> -- com.example.photoask -PhotoAskSelfTest answer
 ```
 
 The real screen remains visible. Each case reports its result to the console
