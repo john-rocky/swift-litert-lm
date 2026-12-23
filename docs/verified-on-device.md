@@ -41,13 +41,6 @@ drafter was **not** a useful lever on v0.13.1 — enabling it (`speculativeDecod
 ("Failed to create engine") with no measured speedup — so it's off by
 default. (Probe it yourself: `LITERT_BENCH=1`.)
 
-Logs, in the maintainer's `lane/` directory and not in this repository: `lane/device/g0.log` and
-`lane/device/r3/obs_fix_g0.log` (first table); `lane/device/bench_v019.log` and
-`lane/device/bench_v019_2.log` (second table, prewarm); `lane/device/r3/final/chat.log`,
-`lane/device/r3/chat.log` and `lane/device/r3/obs_fix_rel_chat.log` (the two-turn chat, the last a
-Release build); `lane/device/mmchat_v019.log` and `lane/device/r3/obs_fix_mmchat.log` (the `.all`
-chat).
-
 The iPhone 17 Pro numbers on v0.13.1 are in the
 [README of tag 0.2.0](https://github.com/john-rocky/swift-litert-lm/tree/0.2.0#verified-on-device-g0).
 
@@ -75,7 +68,7 @@ a conversational voice assistant — so audio is treated as an understanding tas
 ## Runs on LiteRT-LM v0.20.1
 
 Two files from litert-community ran on an iPhone 18 Pro (iOS 27.2) with LiteRT-LM v0.20.1 on
-2026-12-11. A signed Debug build of the sample, with a test file that is not in this repository, loaded each
+2026-12-11. A signed Debug build of the sample, with an added test file, loaded each
 from disk with `LiteRTChat(modelFileURL:)`. The app did not crash in any of these runs.
 
 | File | Check | Result |

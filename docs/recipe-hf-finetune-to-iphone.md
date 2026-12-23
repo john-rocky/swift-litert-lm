@@ -6,7 +6,7 @@ host that file where your app can download it, and load it with `LiteRTChat` fro
 The converter refuses what it cannot convert honestly and gates what it converts with 8 fixed questions.
 The representative fine-tune below, a full fine-tune of Qwen3-0.6B, converted in 217 s, passed the gate 7/8,
 and answered through this package's `LiteRTChat` on a Mac Studio (M4 Max) at 143 tok/s on the GPU.
-Not yet run on an iPhone (row pending). The converted bundle is published as
+Not yet run on an iPhone. The converted bundle is published as
 [mlboydaisuke/Qwen3-0.6B-Code-Expert-LiteRT](https://huggingface.co/mlboydaisuke/Qwen3-0.6B-Code-Expert-LiteRT),
 so the verify command in section 6 needs no conversion. Everything here was run on 2026-09-05; the
 same facts in machine-readable form are in [`recipe.json`](recipe.json).
@@ -249,12 +249,12 @@ model thought for one paragraph and answered `17 + 25 = 42`.
 numbers in sections 4 and 7 come from a 140-line SwiftPM executable that loads the bundle, streams,
 cancels, releases and reloads; its steps are described in those sections.
 
-**On an iPhone.** Not run yet. The intended check is the sample app's local-model self-test:
+**On an iPhone.** Not run yet. The check for it is the sample app's local-model self-test:
 build `Samples/LiteRTDemo` on the device, push the file into its Documents directory with the
 `devicectl` command in section 3, launch with `LITERT_LOCAL_TEST=1`, and read the `LOCAL:` lines
 (output text, load time, decode and prefill tok/s). On 2026-09-05 the sample does not build: it
 still references the `LiteRTAudioSegment` / `LiteRTVideoSegment` types that Xcode 27 beta 5
-removed from the package. That fix, and the device row, are pending.
+removed from the package.
 
 ## 7. Verified / unverified
 
@@ -266,7 +266,7 @@ sources unchanged since e82e3b1); LiteRT-LM v0.15.0 binaries as pinned. Date: 20
 |---|---|
 | conversion, entry gate, export | pass, 217 s (section 2) |
 | exit gate (8 questions, bar 6) | 7/8, no degenerate answer, median decode 138 tok/s on the GPU |
-| `LiteRTChat` first turn after a fresh load, GPU | "17 + 25 = 42" in 2.2 s; decode 142.7 tok/s, prefill 469.2 tok/s; footprint 1,411 MB. The prebuilt verifier on the same file: 141.2 / 472.2 tok/s |
+| `LiteRTChat` first turn after a fresh load, GPU | "17 + 25 = 42" in 2.2 s; decode 142.7 tok/s, prefill 469.2 tok/s; footprint 1,411 MB. |
 | `LiteRTChat` first turn after a fresh load, CPU | "17 + 25 = 42" in 11.4 s; decode 33.3 tok/s, prefill 95.2 tok/s; footprint 1,107 MB |
 | stop by `cancel()` | model idle within 0.5 s, GPU and CPU; conversation unusable afterwards |
 | stop by cancelling the reading `Task` only | model keeps decoding to the end (2,017 tokens on GPU, 1,643 on CPU) |
@@ -279,8 +279,7 @@ sources unchanged since e82e3b1); LiteRT-LM v0.15.0 binaries as pinned. Date: 20
 
 Unverified:
 
-- Any iPhone. The iPhone 17 Pro row is added when the device is available; the sample app must
-  build first (section 6).
+- Any iPhone (section 6).
 - iOS Simulator. The runtime xcframework ships an `ios-arm64-simulator` slice and the README says
   the Simulator falls back to CPU; nothing was run there.
 - Runtime binaries other than v0.15.0 in the Swift package (except the v0.19.0 second-turn check in

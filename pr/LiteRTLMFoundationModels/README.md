@@ -1,9 +1,7 @@
-# LiteRTLMFoundationModels — lean Apple Foundation Models backend (upstream-PR candidate)
+# LiteRTLMFoundationModels — lean Apple Foundation Models backend
 
 This is the **minimal** Apple Foundation Models backend for LiteRT-LM, carved out
-of `swift-litert-lm` so it can be proposed upstream to
-[`google-ai-edge/litert-lm`](https://github.com/google-ai-edge/litert-lm)'s Swift
-API. It compiles against **only the LiteRT-LM core Swift wrapper** (`LiteRTLM` —
+of `swift-litert-lm`. It compiles against **only the LiteRT-LM core Swift wrapper** (`LiteRTLM` —
 `Engine` / `Conversation` / `Message` / …) plus Apple's `FoundationModels`.
 
 `swift build` here proves exactly that: no app dependencies and no core change.
@@ -56,7 +54,7 @@ It provides:
   on a model built without a vision backend (declared capabilities are enforced,
   not silently ignored)
 
-## Design (why it's mergeable)
+## Design
 
 - **Core-only deps, no core change.** Uses just the existing public
   `Engine` / `EngineConfig` / `Conversation` / `Message` / `SamplerConfig` /
@@ -65,13 +63,11 @@ It provides:
   needs `Backend` and `EngineConfig` to conform; upstream's both do.
 - **Zero impact on other platforms.** Everything is wrapped in
   `#if canImport(FoundationModels)` + `@available(iOS 27.0, macOS 27.0, *)`, so on
-  Linux / Android / Windows it compiles to nothing. For the actual PR these files
-  become a gated module/target inside the upstream Swift package (no manifest
-  product needed — or an optional `LiteRTLM-FoundationModels` target if preferred).
+  Linux / Android / Windows it compiles to nothing.
 - **Transcript bridge.** The FM API is transcript-based (each turn hands the
   executor the full conversation); LiteRT-LM is stateful. We rebuild a fresh
-  LiteRT `Conversation` from the transcript per turn — correct and simple; an
-  incremental KV fast-path is a later optimization.
+  LiteRT `Conversation` from the transcript per turn — correct and simple; there
+  is no incremental KV fast-path.
 - **One engine per distinct configuration.** FM builds one executor per session —
   a plain session and a tool-enabled session over the same model yield two — and
   each engine loads multi-GB weights, so without sharing the second session OOMs.
@@ -99,7 +95,7 @@ careful not to overstep the existing API:
   passes a `visualTokenBudget`. An app that doesn't set one sees its flags
   untouched.
 
-One design point worth confirming with maintainers (kept explicit, not hidden):
+One design point:
 
 - **`EngineCache` is a process-wide singleton.** FM constructs executors itself,
   through a *synchronous* `init(configuration:)` that receives only a `Hashable`
@@ -149,18 +145,11 @@ concerns:
   models echo back — then JSON extraction), not hard constrained decoding. A
   reply that still echoes a field's schema fails with
   `LiteRTFMError.schemaEcho(field:)` instead of a vague decode error. Reliable
-  for simple/medium schemas on small models; a hard `llguidance` path is future
-  work.
+  for simple/medium schemas on small models; there is no hard `llguidance` path.
 - The lean adapter is verified for respond / guided / tools with Gemma 4 E2B on
   **both macOS** (the `fmtest` target) **and iPhone 17 Pro / iOS 27** (the sample
   app's `LITERT_LEAN_FM` self-test). Other models run through the same path but
   aren't individually verified.
-
-## Suggested PR staging
-
-1. **PR #1 (basic):** `respond` / `streamResponse` + image + guided + tools.
-2. **Follow-up:** incremental KV fast-path;
-   optional hard-constrained decoding.
 
 ## Build
 
