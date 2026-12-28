@@ -12,7 +12,7 @@ Apple opened Foundation Models to custom backends in iOS 27 — any type conform
 One dependency:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.0")   // product: LiteRTFoundation
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.1")   // product: LiteRTFoundation
 ```
 
 This runs LiteRT-LM v0.21.0 (C API 1.2.0).
@@ -22,7 +22,7 @@ Five lines to a streaming Gemma 4 chat:
 ```swift
 import LiteRTFoundation
 
-let chat = try await LiteRTChat(.gemma4_E2B)   // first run downloads ~2.6 GB, later runs reuse it
+let chat = try await LiteRTChat(.gemma4_E2B)   // first run downloads ~2.5 GB, later runs reuse it
 for try await token in chat.stream("Explain quantum computing in one sentence.") {
     print(token, terminator: "")
 }
@@ -106,7 +106,7 @@ name in full: this package also exports a type called `Tool`.
 
 | Model | Modalities | Size | Notes |
 |---|---|---|---|
-| `.gemma4_E2B` | text · image · audio | ~2.6 GB | Default hero. The E2B variant whose vision path works on iOS. |
+| `.gemma4_E2B` | text · image · audio | ~2.5 GB | Default hero. The E2B variant whose vision path works on iOS. |
 | `.qwen3_0_6B` | text | 343 MB | From version 0.5.0. |
 
 ## Projects using swift-litert-lm

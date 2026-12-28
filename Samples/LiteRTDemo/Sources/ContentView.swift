@@ -410,7 +410,7 @@ private struct ModelPickerView: View {
               repo: "litert-community/gemma-4-E4B-it-litert-lm",
               file: "gemma-4-E4B-it.litertlm", multimodal: multimodal))
           } label: {
-            row("Gemma 4 E4B", "text · ~3.7 GB · downloads on first use", selected: false)
+            row("Gemma 4 E4B", "text · ~3.5 GB · downloads on first use", selected: false)
           }
           Button {
             pick(.huggingFace(

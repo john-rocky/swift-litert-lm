@@ -2,12 +2,12 @@
 
 > Gemma 4 on iPhone as a Swift package: one dependency line, five lines to a streaming chat on the Metal GPU, in-app model download, text + image + audio. Also a backend for Apple's Foundation Models API (iOS 27). Wraps Google's LiteRT-LM runtime. Community package, not affiliated with Google or Apple.
 
-Pin `from: "0.6.0"`, product `LiteRTFoundation`. Version 0.6.0 runs LiteRT-LM v0.21.0 (C API 1.2.0) and adds `chat.reset()`. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1 (C API 1.1.0); `.qwen3_0_6B` needs 0.5.0. Tag 0.3.1 runs LiteRT-LM v0.19.1. Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0.
+Pin `from: "0.6.1"`, product `LiteRTFoundation`. Versions 0.6.0 and 0.6.1 run LiteRT-LM v0.21.0 (C API 1.2.0); 0.6.0 adds `chat.reset()`, and 0.6.1 fixes a download that could mix two versions of a model file. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1 (C API 1.1.0); `.qwen3_0_6B` needs 0.5.0. Tag 0.3.1 runs LiteRT-LM v0.19.1. Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0.
 
 ```swift
 import LiteRTFoundation
 
-let chat = try await LiteRTChat(.gemma4_E2B)   // first run downloads ~2.6 GB, later runs reuse it
+let chat = try await LiteRTChat(.gemma4_E2B)   // first run downloads ~2.5 GB, later runs reuse it
 for try await token in chat.stream("Explain quantum computing in one sentence.") {
     print(token, terminator: "")
 }

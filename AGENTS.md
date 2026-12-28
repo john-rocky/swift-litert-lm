@@ -28,16 +28,16 @@ Community package, not affiliated with Google or Apple. Use the `LiteRTFoundatio
 
 ## Rules that fail on a real device when broken
 
-1. **Use 0.6.0 or later.** `.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.0")`;
+1. **Use 0.6.1 or later.** `.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.1")`;
    `chat.reset()` needs 0.6.0, `.qwen3_0_6B` needs 0.5.0.
    Tag 0.1.1, and `main` before 09f04f1, do not compile for iOS with Xcode 26.1.1 or Xcode 27.0 beta 5.
-   Version 0.6.0 runs LiteRT-LM v0.21.0 (C API 1.2.0). Versions 0.4.0 and 0.5.0 run v0.20.1 (C API 1.1.0).
+   Versions 0.6.0 and 0.6.1 run LiteRT-LM v0.21.0 (C API 1.2.0). Versions 0.4.0 and 0.5.0 run v0.20.1 (C API 1.1.0).
    Tag 0.2.0 runs LiteRT-LM v0.15.0; tag 0.3.0 runs v0.19.0; tag 0.3.1 runs v0.19.1 (C API 1.0.0).
 2. **Metal GPU only engages in an Xcode-signed app on a physical device.** The iOS Simulator
    falls back to CPU. Do not report simulator speed as device speed.
 3. **Do not commit or bundle the model.** `LiteRTChat` downloads the `.litertlm` on first launch
    into `Application Support/LiteRTModels` (resumable, single-flight, excluded from iCloud backup).
-   Bundle only models of tens of MB; Gemma 4 E2B is about 2.6 GB.
+   Bundle only models of tens of MB; Gemma 4 E2B is about 2.5 GB.
 4. **Audio and video do not go through the FM API.** Xcode 27 beta 5 removed the transcript hook.
    Use Easy mode (`LiteRTChat`) for audio and video; FM mode carries text and image.
 5. **One turn per conversation for a bundle that embeds the Hugging Face Qwen3 template**

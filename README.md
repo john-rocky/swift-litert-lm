@@ -9,7 +9,7 @@ git clone https://github.com/john-rocky/swift-litert-lm && cd swift-litert-lm
 swift run litert-chat "Explain on-device AI in one sentence."
 ```
 
-The first run downloads Gemma 4 E2B (about 2.6 GB) from Hugging Face, so it needs the network and at least that much free disk. The command line chat runs on macOS only. In an iPhone app, Gemma 4 E2B needs a physical device with at least 7 GB of RAM.
+The first run downloads Gemma 4 E2B (about 2.5 GB) from Hugging Face, so it needs the network and at least that much free disk. The command line chat runs on macOS only. In an iPhone app, Gemma 4 E2B needs a physical device with at least 7 GB of RAM, and about 5 GB of free disk: the runtime also writes a cache about as large as the model.
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/91567f7d-6916-4cca-a399-3c385c82ab51" alt="LiteRTDemo on iPhone 17 Pro" width="280">
@@ -23,12 +23,12 @@ This is a community package over Google's [LiteRT-LM](https://github.com/google-
 The simplest way in is `LiteRTChat`. In Xcode, paste the repo URL into **File → Add Package Dependencies…** and add the `LiteRTFoundation` product. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.0")
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.1")
 // and in your target's dependencies:
 .product(name: "LiteRTFoundation", package: "swift-litert-lm")
 ```
 
-Then stream a Gemma 4 chat. The first run downloads about 2.6 GB from Hugging Face, and later runs reuse it:
+Then stream a Gemma 4 chat. The first run downloads about 2.5 GB from Hugging Face, and later runs reuse it:
 
 ```swift
 import LiteRTFoundation
@@ -135,7 +135,7 @@ open LiteRTDemo.xcodeproj       # set your DEVELOPMENT_TEAM, run on a device
 
 ## Shipping the model
 
-Gemma 4 E2B is about 2.6 GB, so don't commit it or bundle it in your app. By default, the package downloads the `.litertlm` on first launch into `Application Support/LiteRTModels`, excluded from iCloud backup, and reuses it afterward.
+Gemma 4 E2B is about 2.5 GB, so don't commit it or bundle it in your app. By default, the package downloads the `.litertlm` on first launch into `Application Support/LiteRTModels`, excluded from iCloud backup, and reuses it afterward.
 
 Any `.litertlm` on Hugging Face loads the same way:
 
@@ -145,7 +145,7 @@ let chat = try await LiteRTChat(
     fileName: "gemma-4-E4B-it.litertlm")   // text-only by default; pass modalities: .all if it has them
 ```
 
-On an iPhone 18 Pro with LiteRT-LM v0.20.1 and `modalities: .all`, this Gemma 4 E4B file answered text and audio, its photo turn failed, and a second `LiteRTChat` in the same process could not be created ([what ran](docs/verified-on-device.md#runs-on-litert-lm-v0201)). For photos on an iPhone, use Gemma 4 E2B. For a new chat, call `reset()`.
+On an iPhone 18 Pro with `modalities: .all`, Gemma 4 E4B answered text and audio, but a photo failed ([what ran](docs/verified-on-device.md#version-061-litert-lm-v0210)). The model and its cache took about 11 GB. For photos on an iPhone, use Gemma 4 E2B. For a new chat, call `reset()`.
 
 To load a file that is already on the device:
 
@@ -164,7 +164,7 @@ let session = LanguageModelSession(model: model)
 - Swift 5 or Swift 6 language mode. For Swift 6, use version 0.6.0 or later.
 - An iPhone or a Mac for Metal GPU inference, not the Simulator.
 - No memory entitlement: the sample app has none.
-- Version 0.6.0 runs LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
+- Versions 0.6.0 and 0.6.1 run LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
 
 ## Documentation
 

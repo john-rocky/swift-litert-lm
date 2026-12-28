@@ -4,9 +4,31 @@ What ran on a physical iPhone with this package, and on which version. Runs use 
 self-tests. This page lists what ran and how it ended, not speed: measure speed on your own device with
 `enableBenchmark: true`, or run the sample with `LITERT_BENCH=1`.
 
+## Version 0.6.1 (LiteRT-LM v0.21.0)
+
+iPhone 18 Pro, iOS 27.2 beta 3, 2026-12-29, a signed Debug build of the sample, set to download into an
+empty folder. The app fetched both Gemma 4 files during the run. The downloader's changed-file cases ran on a Mac with a
+local server.
+
+| Model | What ran | Result |
+|---|---|---|
+| Gemma 4 E2B (2,481,831,936 bytes) | a download, then two turns in one chat | answered both; the second used the first |
+| | text, a photo and audio in one `.all` chat | answered all three |
+| | two text turns, then `reset()` before each of text, audio, a photo and text | answered all, with the model loaded once |
+| | `cancel()` during an answer, called twice, then `reset()` | answered in the same chat |
+| | `reset()` while an answer was streaming: after `cancel()`, and without it, called twice at once | the answer stopped; the next turn answered in the same chat |
+| | an input longer than the context | threw; the next turn answered, before and after `reset()` |
+| | a missing file, random bytes, a cut-off file, a directory, the RAM check | each threw with a message; a new chat answered |
+| | Foundation Models API: one and four image attachments, a follow-up about an image, `@Generable`, a tool call | answered |
+| Gemma 4 E4B (3,486,040,064 bytes), `modalities: .all` | a download, two text turns, then `reset()` before each of text and audio | answered all, with the model loaded once |
+| | `reset()`, then a photo | threw; after `reset()` the next text turn answered |
+| Qwen3 0.6B (`.qwen3_0_6B`), already on the phone | two turns in one chat | answered both; the second used the first |
+| | an image, then audio, which it does not take | each threw; the chat answered afterwards |
+
 ## Version 0.6.0 (LiteRT-LM v0.21.0)
 
-iPhone 18 Pro, iOS 27.2 beta 3, 2026-12-28, a signed Debug build of the sample.
+iPhone 18 Pro, iOS 27.2 beta 3, 2026-12-28, a signed Debug build of the sample. Gemma 4 E2B was an
+earlier file, not the one 0.6.1 downloads.
 
 | Model | What ran | Result |
 |---|---|---|

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0FFC2464E61FAC7E75E7F373 /* ResetSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8472C347A84B6F1298015D49 /* ResetSelfTest.swift */; };
 		213B3B7741D9A56CC6236EB5 /* FailurePathsSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFF74146E3C19B598996A688 /* FailurePathsSelfTest.swift */; };
 		2E354DE02016A6607DEBE636 /* LiteRTDemoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D2B2D5362D83772972B30CE /* LiteRTDemoApp.swift */; };
 		36715CD49CF742DDC0299291 /* CompareSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A3C831C0FF3E39637730683 /* CompareSelfTest.swift */; };
@@ -63,10 +64,11 @@
 		2A3C831C0FF3E39637730683 /* CompareSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareSelfTest.swift; sourceTree = "<group>"; };
 		2DF823491C18731CBDCADF37 /* LiteRTDemoWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteRTDemoWidgets.swift; sourceTree = "<group>"; };
 		2EA39745C291E968242A46EA /* MMChatSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MMChatSelfTest.swift; sourceTree = "<group>"; };
+		6F45948748095D99DE4038BB /* swift-litert-lm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-litert-lm"; path = ../..; sourceTree = SOURCE_ROOT; };
 		4D371B9D134D053F77286828 /* FMMultimodalSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FMMultimodalSelfTest.swift; sourceTree = "<group>"; };
 		6F0F8B68F6A585601EDBE641 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		6F45948748095D99DE4038BB /* swift-litert-lm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-litert-lm"; path = ../..; sourceTree = SOURCE_ROOT; };
 		7B876239D7A3887E118F55DC /* GemmaActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemmaActivityAttributes.swift; sourceTree = "<group>"; };
+		8472C347A84B6F1298015D49 /* ResetSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetSelfTest.swift; sourceTree = "<group>"; };
 		9D2B2D5362D83772972B30CE /* LiteRTDemoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteRTDemoApp.swift; sourceTree = "<group>"; };
 		A64ED0F36D110FB29162EF4D /* FMShowcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FMShowcaseView.swift; sourceTree = "<group>"; };
 		AF3A959496CCEFD4A6E30DF1 /* LeanFMSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeanFMSelfTest.swift; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 				AF3A959496CCEFD4A6E30DF1 /* LeanFMSelfTest.swift */,
 				9D2B2D5362D83772972B30CE /* LiteRTDemoApp.swift */,
 				2EA39745C291E968242A46EA /* MMChatSelfTest.swift */,
+				8472C347A84B6F1298015D49 /* ResetSelfTest.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -273,6 +276,7 @@
 				BFD2D77D78C60AD3B5E61B44 /* LeanFMSelfTest.swift in Sources */,
 				2E354DE02016A6607DEBE636 /* LiteRTDemoApp.swift in Sources */,
 				D8DCD69A9094AE555FB014A4 /* MMChatSelfTest.swift in Sources */,
+				0FFC2464E61FAC7E75E7F373 /* ResetSelfTest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -9,8 +9,8 @@ and idempotent — an already-present file is reused, never re-fetched. For
 multi-GB weights this is the right default: a small app binary, App Store
 friendly, and you can ship a new model without an app update.
 
-**Use your own model** — add a `LiteRTModel` catalog case (Hugging Face repo,
-file name, approximate size, minimum RAM) and call `LiteRTChat(.yourModel)`; the
+**Use your own model** — add a `LiteRTModel` catalog case (Hugging Face repo, commit,
+file name, size in bytes, minimum RAM) and call `LiteRTChat(.yourModel)`; the
 downloader does the rest. Point `downloadURL` at any host (your own CDN / S3) if
 you don't use Hugging Face.
 
@@ -45,7 +45,7 @@ the catalog's models, any Hugging Face repo, or a local file.
 
 | Option | When to use |
 |---|---|
-| **Runtime download** (default) | Large weights like this 2.6 GB model. Recommended. |
+| **Runtime download** (default) | Large weights like this 2.5 GB model. Recommended. |
 | **Bundle in the app** | Only small models (tens of MB) — a multi-GB `.ipa` hits App Store size / cellular-download limits. Since the downloader skips when the file is already in the storage dir, a model you pre-copy there "just works" through the Easy API (or use `EngineConfig(modelPath:)` with a `Bundle.main` path directly). |
-| **On-Demand Resources** | Apple-hosted, not counted in initial app size; per-tag size limits make a 2.6 GB model awkward (you'd split it). |
+| **On-Demand Resources** | Apple-hosted, not counted in initial app size; per-tag size limits make a 2.5 GB model awkward (you'd split it). |
 | **Sideload / manual** | Dev or enterprise only — push the file into the app container and load it with `LiteRTChat(modelFileURL:)`. |
