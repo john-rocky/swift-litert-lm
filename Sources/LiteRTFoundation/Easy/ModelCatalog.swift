@@ -35,7 +35,7 @@ public struct Modality: OptionSet, Sendable {
 /// than being a mirror of every file on Hugging Face.
 public enum LiteRTModel: String, CaseIterable, Sendable {
   /// Gemma 4 E2B (instruction-tuned), multimodal. The default hero model:
-  /// ~2.6 GB on disk, comfortably under the iPhone jetsam ceiling, and the
+  /// ~2.5 GB on disk, comfortably under the iPhone jetsam ceiling, and the
   /// E2B variant whose vision path actually works on iOS.
   case gemma4_E2B
 
@@ -66,10 +66,18 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
     }
   }
 
-  /// Approximate on-disk size in bytes (used for download UX and disk checks).
+  /// The Hugging Face commit the file is read from. The file behind a branch can be replaced; this one stays the same.
+  public var revision: String {
+    switch self {
+    case .gemma4_E2B: return "ee5aff3ceb300961612fa38b314dd4ff8dfabea0"
+    case .qwen3_0_6B: return "2670e142a0d16a1b685be6604e5b4f2b31a826d7"
+    }
+  }
+
+  /// Size of the file in bytes. The download uses it when the server doesn't report a length, so it must be exact.
   public var approximateBytes: Int64 {
     switch self {
-    case .gemma4_E2B: return 2_590_000_000
+    case .gemma4_E2B: return 2_481_831_936
     case .qwen3_0_6B: return 343_490_560
     }
   }
@@ -136,13 +144,13 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   /// is a conservative default.
   public var minimumDeviceRAM: Int64 {
     switch self {
-    case .gemma4_E2B: return 7_000_000_000  // ~ comfortably above the 2.6 GB weights + working set
+    case .gemma4_E2B: return 7_000_000_000  // ~ comfortably above the 2.5 GB weights + working set
     case .qwen3_0_6B: return 2_000_000_000
     }
   }
 
   /// The HF `resolve` URL for the model file (single-file download).
   public var downloadURL: URL {
-    URL(string: "https://huggingface.co/\(huggingFaceRepo)/resolve/main/\(fileName)?download=true")!
+    URL(string: "https://huggingface.co/\(huggingFaceRepo)/resolve/\(revision)/\(fileName)?download=true")!
   }
 }

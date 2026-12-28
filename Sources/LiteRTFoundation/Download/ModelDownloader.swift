@@ -1,6 +1,6 @@
 // swift-litert-lm — in-app model downloader (single `.litertlm` file)
 //
-// A LiteRT-LM model is one large `.litertlm` file (~2.6 GB for Gemma 4 E2B), so
+// A LiteRT-LM model is one large `.litertlm` file (~2.5 GB for Gemma 4 E2B), so
 // this is a focused single-file downloader built around RANGE-CHUNKED
 // PARALLELISM with CROSS-LAUNCH RESUME. The mechanics — and the comments that
 // explain *why* each one exists — are ported from a device-tested Hugging Face
@@ -61,10 +61,11 @@ public actor ModelDownloader {
   private var activeDestinations: Set<String> = []
 
   /// Download `url` into `destination` (a file path). Resumes if a prior attempt
-  /// left a partial. `expectedBytes`, when known (e.g. from the catalog), avoids
-  /// a HEAD round-trip and is used if the server doesn't report a length.
+  /// left a partial. `expectedBytes`, the exact size of the file, is used if the
+  /// server doesn't report a length.
   ///
-  /// - Throws: on network failure after retries, HTTP errors, or disk errors.
+  /// - Throws: on network failure after retries, HTTP errors, disk errors, or
+  ///   when the file on the server changes during the download.
   public func download(
     from url: URL,
     to destination: URL,
@@ -88,7 +89,8 @@ public actor ModelDownloader {
       at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
 
     // Resolve the authoritative size: server first, then caller hint.
-    let totalBytes = try await Self.resolveSize(of: url) ?? expectedBytes
+    let remote = try await Self.resolve(url)
+    let totalBytes = try remote.size ?? expectedBytes
       ?? { throw Self.err("could not determine size of \(url.lastPathComponent)") }()
 
     let staging = destination.appendingPathExtension("partial")
@@ -105,15 +107,21 @@ public actor ModelDownloader {
     let pool = (0..<max(1, Self.maxConnections)).map { _ in URLSession(configuration: cfg) }
     defer { pool.forEach { $0.invalidateAndCancel() } }
 
-    // Plan chunks, resuming any already-written ones from the bitmap.
+    // Plan chunks, resuming any already-written ones from the bitmap. The size and
+    // ETag behind it say which version of the file the chunks came from: when the
+    // server has another version, the download starts over.
     let geo = Self.chunkGeometry(totalBytes)
+    let version = Data("\(totalBytes) \(remote.etag ?? "")".utf8)
     var done = [UInt8](repeating: 0, count: geo.count)
-    if let saved = try? Data(contentsOf: bitsURL), saved.count == geo.count,
-      fm.fileExists(atPath: staging.path) {
-      done = [UInt8](saved)
+    if let saved = try? Data(contentsOf: bitsURL), saved.count == geo.count + version.count,
+      saved.suffix(version.count) == version, fm.fileExists(atPath: staging.path) {
+      done = [UInt8](saved.prefix(geo.count))
     } else {
-      fm.createFile(atPath: staging.path, contents: nil)
-      try Data(count: geo.count).write(to: bitsURL)
+      if fm.fileExists(atPath: bitsURL.path) { try fm.removeItem(at: bitsURL) }
+      guard fm.createFile(atPath: staging.path, contents: nil) else {
+        throw Self.err("could not write \(staging.path)")
+      }
+      try (Data(count: geo.count) + version).write(to: bitsURL)
     }
     Self.excludeFromBackup(staging)
 
@@ -124,8 +132,8 @@ public actor ModelDownloader {
         completed += g.length
       } else {
         pending.append(
-          Segment(url: url, dest: staging, offset: g.offset, length: g.length,
-            ranged: g.ranged, chunkIndex: i, bits: bitsURL))
+          Segment(url: url, dest: staging, offset: g.offset, length: g.length, total: totalBytes,
+            etag: remote.etag, ranged: g.ranged, chunkIndex: i, bits: bitsURL))
       }
     }
     onProgress?(Progress(completedBytes: completed, totalBytes: totalBytes))
@@ -173,25 +181,45 @@ public actor ModelDownloader {
     let dest: URL
     let offset: Int64
     let length: Int64
+    let total: Int64
+    let etag: String?
     let ranged: Bool
     let chunkIndex: Int
     let bits: URL
   }
 
-  // HEAD the resolve URL (following the HF→CDN redirect) for an authoritative
-  // Content-Length. Returns nil if the server doesn't report one.
-  private static func resolveSize(of url: URL) async throws -> Int64? {
+  // The file as it is stored, not compressed on the way: sizes, ranges and ETags are about those bytes.
+  private static func request(for url: URL) -> URLRequest {
     var req = URLRequest(url: url)
+    req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    return req
+  }
+
+  // HEAD the resolve URL (following the HF→CDN redirect) for an authoritative
+  // Content-Length, and the ETag. Each is nil if the server doesn't report it.
+  private static func resolve(_ url: URL) async throws -> (size: Int64?, etag: String?) {
+    var req = request(for: url)
     req.httpMethod = "HEAD"
     let (_, resp) = try await URLSession.shared.data(for: req)
-    guard let http = resp as? HTTPURLResponse else { return nil }
+    guard let http = resp as? HTTPURLResponse else { return (nil, nil) }
     guard (200..<400).contains(http.statusCode) else {
       throw err("HTTP \(http.statusCode) resolving \(url.lastPathComponent)")
     }
-    if let len = http.value(forHTTPHeaderField: "Content-Length"), let n = Int64(len), n > 0 {
-      return n
-    }
-    return nil
+    let size = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init)
+    return (size == 0 ? nil : size, etag(of: http))
+  }
+
+  private static func etag(of response: HTTPURLResponse) -> String? {
+    response.value(forHTTPHeaderField: "ETag").map { $0.hasPrefix("W/") ? String($0.dropFirst(2)) : $0 }
+  }
+
+  // Whether a response holds exactly the bytes a chunk asked for, from the version of the file the download began with.
+  private static func matches(_ seg: Segment, _ response: HTTPURLResponse?, _ data: Data) -> Bool {
+    guard seg.ranged, let response else { return true }
+    let range = "bytes \(seg.offset)-\(seg.offset + seg.length - 1)/"
+    let version = Self.etag(of: response)
+    return data.count == seg.length && (seg.etag == nil || version == nil || seg.etag == version)
+      && [range + "\(seg.total)", range + "*"].contains(response.value(forHTTPHeaderField: "Content-Range"))
   }
 
   // Byte-range geometry for a file (or one whole-file segment if small enough).
@@ -214,7 +242,7 @@ public actor ModelDownloader {
     var attempt = 0
     while true {
       do {
-        var req = URLRequest(url: seg.url)
+        var req = request(for: seg.url)
         if seg.ranged {
           req.setValue(
             "bytes=\(seg.offset)-\(seg.offset + seg.length - 1)", forHTTPHeaderField: "Range")
@@ -223,6 +251,9 @@ public actor ModelDownloader {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         guard seg.ranged ? code == 206 : code == 200 else {
           throw err("HTTP \(code) for \(seg.url.lastPathComponent)")
+        }
+        guard matches(seg, resp as? HTTPURLResponse, data) else {
+          throw err("\(seg.url.lastPathComponent) changed on the server, or the server sent the wrong bytes. Start the download again.")
         }
         let fh = try FileHandle(forWritingTo: seg.dest)
         do {
