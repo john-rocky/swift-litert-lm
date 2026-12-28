@@ -1,7 +1,7 @@
 // LiteRTDemo — what an app sees when things go wrong, plus a two-turn chat.
 //
 // Launch with LITERT_FAILURES=1 for every failure path, or a comma list of ids
-// (a,b1,b2,b3,c,d,e) for some of them.
+// (a,b1,b2,b3,c,d,e,f) for some of them.
 // LITERT_MODEL_PATH points at a model file already on disk instead of the app's
 // storage directory (a macOS test tool has no app container).
 //
@@ -9,7 +9,9 @@
 // with `### DEVICE: <machine>` and `### FAILURE-PATHS: <n> PASS`. A path passes
 // when it throws, with a non-empty `localizedDescription`, and a normal turn on a
 // new chat works afterwards. Paths d and e also record a turn on the chat that
-// failed; that turn does not count. Path e (cancel) is recorded but not counted.
+// failed, and a turn on it after `reset()`; neither counts. Paths e (cancel) and f
+// (`reset()` while an answer is streaming) are recorded but not counted. The turns
+// after `reset()` have their own line, `### RESET: <PASS or FAIL>`.
 
 import Foundation
 import LiteRTFoundation
@@ -22,6 +24,9 @@ enum FailurePathsSelfTest {
   /// A path that takes longer than this has hung: say so and stop the run.
   private static let hangLimitSeconds = 900
 
+  /// Whether a turn worked after `reset()`, per path that tried it.
+  private static var resetWorked: [String: Bool] = [:]
+
   static var isRequested: Bool {
     environment["LITERT_FAILURES"] != nil || environment["LITERT_CHAT_CHECK"] != nil
   }
@@ -32,7 +37,7 @@ enum FailurePathsSelfTest {
     log("start — device=\(deviceName()) OS=\(ProcessInfo.processInfo.operatingSystemVersionString)")
     let catalogModel = environment["LITERT_CHAT_CHECK"].flatMap(LiteRTModel.init(rawValue:))
       ?? .gemma4_E2B
-    // The failure paths always run on Gemma 4 E2B, whichever model the chat leg names.
+    // The failure paths always run on Gemma 4 E2B, whichever model the chat check names.
     let needsGemma = environment["LITERT_FAILURES"] != nil || catalogModel == .gemma4_E2B
     var gemma: URL?
     if needsGemma {
@@ -71,6 +76,10 @@ enum FailurePathsSelfTest {
       let passed = groups.filter { _, members in members.allSatisfy { outcomes[$0] == true } }
       emit("### DEVICE: \(deviceName())")
       emit("### FAILURE-PATHS: \(passed.count) PASS")
+      if !resetWorked.isEmpty {
+        let worked = resetWorked.values.allSatisfy { $0 }
+        emit("### RESET: \(worked ? "PASS" : "FAIL") (\(resetWorked.keys.sorted().joined(separator: ",")))")
+      }
     }
     log("DONE")
   }
@@ -125,6 +134,9 @@ enum FailurePathsSelfTest {
       },
       FailurePath(id: "e", name: "cancel during a stream", counted: false) {
         try await cancelDuringStream(model: model)
+      },
+      FailurePath(id: "f", name: "reset during a stream", counted: false) {
+        try await resetDuringStream(model: model)
       },
     ]
   }
@@ -184,6 +196,7 @@ enum FailurePathsSelfTest {
         failure = error.localizedDescription
       }
       notes.append(await describeTurn("same chat") { try await chat.respond(shortPrompt) }.line)
+      notes.append(await resetTurn("d", chat))
     }
     await settle()
     let newChat = await describeTurn("new chat") { try await normalTurn(model: model) }
@@ -192,7 +205,8 @@ enum FailurePathsSelfTest {
       description: failure, notes: notes.joined(separator: "; "), newChatWorked: newChat.worked)
   }
 
-  /// `cancel()` once tokens are flowing, then a short turn on the same chat and on a new one.
+  /// `cancel()` twice once tokens are flowing, as a double tap on a stop button does, then a short
+  /// turn on the same chat and on a new one.
   private static func cancelDuringStream(model: URL) async throws -> String {
     var failure = ""
     var notes: [String] = []
@@ -203,7 +217,10 @@ enum FailurePathsSelfTest {
       do {
         for try await _ in chat.stream("Count from 1 to 500, one number per line.") {
           deltas += 1
-          if deltas == 5 { try chat.cancel() }
+          if deltas == 5 {
+            try chat.cancel()
+            try chat.cancel()
+          }
         }
         notes.append("the stream ended normally after \(deltas) deltas")
       } catch {
@@ -211,6 +228,7 @@ enum FailurePathsSelfTest {
         notes.append("the stream threw after \(deltas) deltas")
       }
       notes.append(await describeTurn("same chat") { try await chat.respond(shortPrompt) }.line)
+      notes.append(await resetTurn("e", chat))
     }
     await settle()
     let newChat = await describeTurn("new chat") { try await normalTurn(model: model) }
@@ -219,7 +237,49 @@ enum FailurePathsSelfTest {
       description: failure, notes: notes.joined(separator: "; "), newChatWorked: newChat.worked)
   }
 
+  /// `reset()` while another task reads an answer, once right after `cancel()` and once alone, called
+  /// twice at once: what a stop button and a double tap on a new-chat button do. Then a short turn.
+  private static func resetDuringStream(model: URL) async throws -> String {
+    let chat = try await LiteRTChat(
+      modelFileURL: model, modalities: [] as Modality, maxTokens: 2048, prewarm: false)
+    var notes: [String] = []
+    for cancelFirst in [true, false] {
+      let answer = chat.stream("Count from 1 to 500, one number per line.")
+      let (flowing, signal) = AsyncStream<Void>.makeStream()
+      let reader = Task {
+        var deltas = 0
+        defer { signal.finish() }
+        do {
+          for try await _ in answer {
+            deltas += 1
+            if deltas == 5 { signal.finish() }
+          }
+          return "ended after \(deltas) deltas"
+        } catch {
+          return "threw after \(deltas) deltas"
+        }
+      }
+      for await _ in flowing {}
+      if cancelFirst { try chat.cancel() }
+      let turn = await resetTurn(cancelFirst ? "f1" : "f2", chat, twice: !cancelFirst)
+      notes.append("\(cancelFirst ? "cancel, then reset" : "reset alone"): the stream \(await reader.value), \(turn)")
+    }
+    return notes.joined(separator: "; ")
+  }
+
   private static let shortPrompt = "Reply with one short sentence about the sea."
+
+  /// `reset()` on a chat whose last turn failed, then a short turn on it.
+  private static func resetTurn(_ id: String, _ chat: LiteRTChat, twice: Bool = false) async -> String {
+    let turn = await describeTurn("same chat after reset") {
+      async let second: Void? = twice ? chat.reset() : nil
+      try await chat.reset()
+      _ = try await second
+      return try await chat.respond(shortPrompt)
+    }
+    resetWorked[id] = turn.worked
+    return turn.line
+  }
 
   /// A normal text turn on a new chat: what an app tries after a failure. The chat
   /// is released before this returns.

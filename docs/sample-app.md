@@ -43,8 +43,8 @@ The same target also hosts headless self-tests for device verification (set an
 env var on launch): `LITERT_G0_TEST` (text+image+audio), `LITERT_MMCHAT`
 (one `.all` chat), `LITERT_BENCH` (decode speed), `LITERT_FM` (FM images + guided
 + tools), `LITERT_DEMO` (auto-runs a couple of chat turns),
-`LITERT_FAILURES` (missing or broken model file, RAM check, over-long input, cancel;
-no fixtures needed), `LITERT_CHAT_CHECK` (a two-turn chat; no fixtures needed),
+`LITERT_FAILURES` (missing or broken model file, RAM check, over-long input, cancel,
+`reset()` during an answer; no fixtures needed), `LITERT_CHAT_CHECK` (a two-turn chat; no fixtures needed),
 `LITERT_UI_CHECK` (an over-long input, then a short turn, on the chat screen; no fixtures needed).
 
 ### One-take showcase (the demo-video mode)

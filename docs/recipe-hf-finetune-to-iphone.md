@@ -18,10 +18,10 @@ not the `b9f8587…` recorded below.
 
 Two limits, up front:
 
-- **One turn per `LiteRTChat` for Qwen3-template models today.** A second message on the same
+- **One turn per conversation for Qwen3-template models today.** A second message on the same
   conversation fails on LiteRT-LM v0.15.0 (tag `0.2.0` of this package) and on v0.19.0 (tag `0.3.0`); upstream
   issue [google-ai-edge/LiteRT-LM#3443](https://github.com/google-ai-edge/LiteRT-LM/issues/3443). Section 5
-  has the measurement and the workaround (a new `LiteRTChat` per turn).
+  has the measurement and the workaround (a new conversation for each turn).
 - **Use tag `0.2.0` or later of this package.** Tag `0.1.1`, and `main` before 09f04f1, fail to
   compile for iOS with Xcode 26.1.1 and with Xcode 27.0 beta 5. `0.2.0` (2026-09-05) compiles with
   both. Section 7 has the build matrix.
@@ -70,7 +70,7 @@ sarashina bases, 2026-09-05:
 | `reaperdoesntknow/Qwen3-0.6B-Distilled-30B-A3B` | Qwen/Qwen3-0.6B | apache-2.0 | 3,944 | not chosen: repo changed on 2026-09-04, so a recorded sha256 would drift; untied lm_head (752M parameters) |
 | `tabularisai/Qwen3-0.3B-distil` | Qwen/Qwen3-0.6B | apache-2.0 | 4,373 | not chosen: 14-layer pruned student, card says "Work in progress" |
 | `SEN-AGI/Lura-1.0-500m` | Qwen/Qwen2.5-0.5B | apache-2.0 | 1,512 | not chosen: training data not named; created 2026-08-16 |
-| `numind/NuExtract-1.5-tiny` | Qwen/Qwen2.5-0.5B | mit | 5,326 | not chosen: extraction task model; the generic 8-question gate cannot certify it (needs `--gate-script`) |
+| `numind/NuExtract-1.5-tiny` | Qwen/Qwen2.5-0.5B | mit | 5,326 | not chosen: extraction task model; the generic 8-question check cannot certify it (needs `--gate-script`) |
 
 Excluded before the table: mirrors and template-only re-uploads (unsloth, mlx-community,
 litert-community, PrimeIntellect, dnotitia), reranker / TTS / classifier heads, a mixture-of-experts
@@ -147,8 +147,8 @@ initializer does not.
 
 **Model delivery, one pattern.** Upload the `.litertlm` to a public, ungated Hugging Face repo you
 own and pass its id and file name as above. The downloader is chunked and resumable and sends no
-token, so a private or gated repo does not work; point `storageDirectory:` elsewhere if you need
-to. Do not bundle a 613 MB file into the app. During development, skip the download: push the file
+token, so a private or gated repo does not work: download that file yourself and load it with
+`LiteRTChat(modelFileURL:)`. Do not bundle a 613 MB file into the app. During development, skip the download: push the file
 into the app's Documents directory and load it with `LiteRTChat(modelFileURL:modalities: [])`.
 
 ```bash
@@ -172,11 +172,9 @@ no termination hook that reaches the native `cancel_process`, so a Stop button m
 try chat?.cancel()          // stops the model; the stream throws CANCELLED and `generation` ends
 ```
 
-After `cancel()` the conversation is finished: the next message on it throws the same `CANCELLED`
-error. Make a new `LiteRTChat` for the next turn (see section 5).
+After `cancel()` the conversation is finished: the next message on it throws. Call `try await chat?.reset()` (0.6.0 or later) before the next turn.
 
-**Release.** Drop the last reference. `Engine` and `Conversation` free their native handles in
-`deinit`; there is no `close()`.
+**Release.** Drop the last reference. `LiteRTChat` frees the model when nothing refers to it any more; it has no `close()`.
 
 ```swift
 chat = nil                  // release the weights; create a new LiteRTChat to load again
@@ -212,9 +210,10 @@ the old text keeps the model's `<think>` block and the new text does not. `Qwen3
 `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm` from litert-community/Qwen3-0.6B embed a different template,
 and they answered a second message correctly on v0.19.0.
 
-Workaround: one `LiteRTChat` per turn. Release the previous one, create a new one from the same
-file (0.1 s on the Mac with a warm compile cache; not measured on an iPhone), and put the history
-you want the model to see into the prompt yourself. Fine-tunes of non-thinking bases (Qwen2.5,
+Workaround: one conversation per turn. From 0.6.0, call `try await chat.reset()` (not run with this
+bundle). Before that, release the `LiteRTChat` and create a new one from the same file (0.1 s on the
+Mac with a warm compile cache; not measured on an iPhone). Put the history you want the model to see
+into the prompt yourself. Fine-tunes of non-thinking bases (Qwen2.5,
 SmolLM2, OLMo-2) do not carry this template shape; not measured in this recipe.
 
 ## 6. Verify
@@ -252,13 +251,11 @@ cancels, releases and reloads; its steps are described in those sections.
 **On an iPhone.** Not run yet. The check for it is the sample app's local-model self-test:
 build `Samples/LiteRTDemo` on the device, push the file into its Documents directory with the
 `devicectl` command in section 3, launch with `LITERT_LOCAL_TEST=1`, and read the `LOCAL:` lines
-(output text, load time, decode and prefill tok/s). On 2026-09-05 the sample does not build: it
-still references the `LiteRTAudioSegment` / `LiteRTVideoSegment` types that Xcode 27 beta 5
-removed from the package.
+(output text, load time, decode and prefill tok/s). The sample of 0.6.0 builds with Xcode 27.0.
 
 ## 7. Verified / unverified
 
-Machine: Mac Studio, Apple M4 Max, 128 GB, macOS 27.0 (26A5416b). Toolchain: Xcode 27.0 beta 5
+Machine: Mac Studio, Apple M4 Max, 128 GB, macOS 27.0 beta 6 (26A5416b). Toolchain: Xcode 27.0 beta 5
 (27A5237l) for the Swift builds; swift-litert-lm 09f04f1, tagged `0.2.0` on 2026-09-05 (Easy-mode
 sources unchanged since e82e3b1); LiteRT-LM v0.15.0 binaries as pinned. Date: 2026-09-05.
 
@@ -279,11 +276,11 @@ sources unchanged since e82e3b1); LiteRT-LM v0.15.0 binaries as pinned. Date: 20
 
 Unverified:
 
-- Any iPhone (section 6).
+- This fine-tune on an iPhone.
 - iOS Simulator. The runtime xcframework ships an `ios-arm64-simulator` slice and the README says
   the Simulator falls back to CPU; nothing was run there.
 - Runtime binaries other than v0.15.0 in the Swift package (except the v0.19.0 second-turn check in
-  section 5), and Xcode versions other than 26.1.1 and 27.0 beta 5.
+  section 5), and, for `0.2.0`, Xcode versions other than 26.1.1 and 27.0 beta 5.
 - Multi-turn through the `litert-lm` CLI: two prompts on stdin were answered in one run and not in
   another; not established either way.
 - `convert.py --int4`, LoRA adapter repos (the merge path), and every fine-tune other than this one.

@@ -37,7 +37,7 @@ let session = LanguageModelSession(model: model)
 ```
 
 The sample app has a **model picker** in the header that exercises all three —
-the bundled Gemma 4 E2B, any Hugging Face repo, or a local file.
+the catalog's models, any Hugging Face repo, or a local file.
 
 **Recipe: a fine-tuned Hugging Face model → your iPhone app** — [docs/recipe-hf-finetune-to-iphone.md](recipe-hf-finetune-to-iphone.md): convert it with hf-to-litertlm, add it to an existing app, stop and release, verify (Mac-verified 2026-09-05; not yet run on an iPhone).
 
@@ -48,4 +48,4 @@ the bundled Gemma 4 E2B, any Hugging Face repo, or a local file.
 | **Runtime download** (default) | Large weights like this 2.6 GB model. Recommended. |
 | **Bundle in the app** | Only small models (tens of MB) — a multi-GB `.ipa` hits App Store size / cellular-download limits. Since the downloader skips when the file is already in the storage dir, a model you pre-copy there "just works" through the Easy API (or use `EngineConfig(modelPath:)` with a `Bundle.main` path directly). |
 | **On-Demand Resources** | Apple-hosted, not counted in initial app size; per-tag size limits make a 2.6 GB model awkward (you'd split it). |
-| **Sideload / manual** | Dev or enterprise only — push the file into the app container and point `storageDirectory` at it. |
+| **Sideload / manual** | Dev or enterprise only — push the file into the app container and load it with `LiteRTChat(modelFileURL:)`. |

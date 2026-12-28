@@ -1,6 +1,6 @@
 // swift-litert-lm — Foundation Models backend from an `edge.lock.json`
 //
-// The two developer lines an `edge add <component>` project ends with:
+// An app with an `edge.lock.json` needs two lines:
 //
 //   let model   = try await LiteRTLanguageModel.fromEdgeLock(lockURL, component: "gemma4")
 //   let session = LanguageModelSession(model: model)      // Apple's exact API
@@ -18,18 +18,18 @@ import FoundationModels
 @available(iOS 27.0, macOS 27.0, *)
 extension LiteRTLanguageModel {
 
-  /// Build the backend for the `component` an `edge add` wrote into `lockURL`.
+  /// Build the backend for the `component` that `lockURL` names.
   ///
   /// - Parameters:
   ///   - lockURL: The project's `edge.lock.json` (bundle it, or ship it as a resource).
-  ///   - component: The `edge add` component (`gemma4`, `lfm`, …).
+  ///   - component: The lock's component (`gemma4`, `lfm`, …).
   ///   - device: The lock's `device_slug` to use when the lock has several
   ///     selections for the component; nil is fine for a single selection.
   ///   - store: Where verified files live; default `OdaiModelStore.shared`.
   ///   - offline: Never open a connection; throws `OdaiModelStore.Error.notCached`
   ///     when the verified file is not there.
   ///   - verify: Rehash a cached file even when its sidecar already matches
-  ///     (seconds for a multi-GB file; `odai fetch --verify` on the host).
+  ///     (seconds for a multi-GB file).
   ///   - modalities: Towers to enable on the engine. The lock's text-generation
   ///     component needs none; pass `.textImage` / `.all` for a vision model.
   ///   - onProgress: Download / verification progress on first use.

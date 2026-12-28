@@ -28,10 +28,10 @@ Community package, not affiliated with Google or Apple. Use the `LiteRTFoundatio
 
 ## Rules that fail on a real device when broken
 
-1. **Pin a tag, 0.4.0 or later.** `.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.5.0")`;
-   `.qwen3_0_6B` needs 0.5.0.
+1. **Use 0.6.0 or later.** `.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.0")`;
+   `chat.reset()` needs 0.6.0, `.qwen3_0_6B` needs 0.5.0.
    Tag 0.1.1, and `main` before 09f04f1, do not compile for iOS with Xcode 26.1.1 or Xcode 27.0 beta 5.
-   Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1 (C API 1.1.0).
+   Version 0.6.0 runs LiteRT-LM v0.21.0 (C API 1.2.0). Versions 0.4.0 and 0.5.0 run v0.20.1 (C API 1.1.0).
    Tag 0.2.0 runs LiteRT-LM v0.15.0; tag 0.3.0 runs v0.19.0; tag 0.3.1 runs v0.19.1 (C API 1.0.0).
 2. **Metal GPU only engages in an Xcode-signed app on a physical device.** The iOS Simulator
    falls back to CPU. Do not report simulator speed as device speed.
@@ -40,25 +40,24 @@ Community package, not affiliated with Google or Apple. Use the `LiteRTFoundatio
    Bundle only models of tens of MB; Gemma 4 E2B is about 2.6 GB.
 4. **Audio and video do not go through the FM API.** Xcode 27 beta 5 removed the transcript hook.
    Use Easy mode (`LiteRTChat`) for audio and video; FM mode carries text and image.
-5. **One turn per `LiteRTChat` for a bundle that embeds the Hugging Face Qwen3 template**
+5. **One turn per conversation for a bundle that embeds the Hugging Face Qwen3 template**
    ([LiteRT-LM#3443](https://github.com/google-ai-edge/LiteRT-LM/issues/3443)). On a Mac, the second
    message on the recipe's bundle fails on v0.15.0 and on v0.19.0. The litert-community files
    `Qwen3-0.6B.litertlm` and `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm` take a second turn on v0.19.0.
    `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`, the catalog's `.qwen3_0_6B`, also takes a second turn
-   on v0.20.1 on an iPhone 18 Pro.
-   For a bundle that fails, make a new `LiteRTChat` per turn; the recipe has the measurement and the workaround.
+   on v0.20.1 and v0.21.0 on an iPhone 18 Pro.
+   For a bundle that fails, start a new conversation for each turn: `chat.reset()` from 0.6.0, a new
+   `LiteRTChat` before that. The recipe has the measurement.
 6. **Do not hand-write `Engine` code or depend on the upstream Swift package** when `LiteRTChat`
-   covers the task. The runtime wrapper is vendored here on purpose ([`docs/why-vendor.md`](docs/why-vendor.md)), and
-   `Sources/LiteRTLM/Conversation.swift` carries a local patch (`NOTICE`): on an iPhone 18 Pro
-   (iOS 27.2) with v0.19.0, an FM session answered a second turn with it, and without it had not
-   returned when the runs were stopped, one to seven minutes in ([`docs/litert-lm-v0.19.0.md`](docs/litert-lm-v0.19.0.md)).
-7. **Numbers stay with their device and runtime.** iPhone 18 Pro, iOS 27.2, LiteRT-LM v0.19.0: about
-   88 tok/s decode (warm) and about 507 MB footprint for `LiteRTChat(.gemma4_E2B)` ([`docs/verified-on-device.md`](docs/verified-on-device.md)). Do not extrapolate to other devices or runtime versions.
-8. Easy mode needs iOS 16+ / macOS 13+; FM mode needs the iOS 27 SDK.
-9. **After a turn throws, or after `cancel()`, make a new `LiteRTChat`.** Later turns on that chat
-   throw too. Release the old one first: each `LiteRTChat` holds its own engine. On a Mac with v0.15.0
-   and v0.19.0, three more turns threw in each case. On an iPhone 18 Pro (iOS 27.2) with v0.19.0, the
-   next turn threw in each case and a new chat answered.
+   covers the task. The runtime wrapper is vendored here on purpose ([`docs/why-vendor.md`](docs/why-vendor.md)).
+7. **Measure speed on your own device.** Pass `enableBenchmark: true` and read `chat.lastBenchmark()`;
+   `LiteRTChat.memoryFootprintBytes()` gives the app's memory. A number holds for its device, OS and runtime version only.
+8. Easy mode needs iOS 16+ / macOS 13+; FM mode needs the iOS 27 SDK. In Swift 6 language mode, use 0.6.0
+   or later: `LiteRTChat` is `Sendable` from that version.
+9. **After `cancel()`, call `try await chat.reset()` before the next message.** The canceled conversation
+   is over, and its next turn throws. `reset()` starts a new, empty one on the model that is already
+   loaded. Use it too when a turn throws and the next one throws as well. Do not make a second
+   `LiteRTChat` for this: each one holds its own engine and loads the model again.
 10. **A string-only chat template can lose the prompt on v0.19.0, with no error.** If a bundle
     answers something unrelated, read its embedded template for `message.content is string`
     ([`docs/litert-lm-v0.19.0.md`](docs/litert-lm-v0.19.0.md)).

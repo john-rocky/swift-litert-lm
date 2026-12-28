@@ -1,9 +1,7 @@
 // swift-litert-lm — verified model store over an `edge.lock.json` artifact block
 //
-// `OdaiModelStore` is the iOS/macOS half of the weight-delivery rule set shared
-// with the host `odai fetch` and the Android `ModelStore` (odai docs/weight-delivery.md,
-// DECISIONS #44.7): the lock's `selections[].artifact` — `file`, `source_url`,
-// `sha256`, `size_bytes` from the registry's HF snapshot — is the only identity
+// `OdaiModelStore` downloads and verifies the model files a lock names. The lock's
+// `selections[].artifact` — `file`, `source_url`, `sha256`, `size_bytes` — is the only identity
 // a model file has; a file is used only after its sha256 (and size) matched;
 // offline never opens a connection; a failed verification keeps the previously
 // verified file; nothing ever sends a token.
@@ -22,9 +20,6 @@
 //   <file>.new             downloaded, not yet verified (ModelDownloader's destination)
 //   <file>.new.partial     ModelDownloader's in-flight bytes
 //   <file>.new.dl-bits     ModelDownloader's resume bitmap
-//
-// The sidecar has the same keys as the host's, so a directory filled by
-// `odai fetch --verify` (`<dest>/<component>/`) is read as cached here.
 
 import CryptoKit
 import Foundation
@@ -55,7 +50,7 @@ extension ModelDownloader: ModelFileDownloading {
 /// A directory of verified model files, keyed by the lock's artifact block.
 public actor OdaiModelStore {
 
-  /// `edge.lock.json` → `selections[].artifact` (odai lock schema v0.1, additive block).
+  /// `edge.lock.json` → `selections[].artifact`.
   public struct Ref: Sendable, Codable, Equatable {
     public let file: String
     public let sourceURL: URL
@@ -96,9 +91,9 @@ public actor OdaiModelStore {
         format: try c.decodeIfPresent(String.self, forKey: .format))
     }
 
-    /// Read the artifact block of one selection out of an `edge.lock.json`
-    /// (or an `odai.lock.json`): the selection whose `component` is `component`
-    /// and, when given, whose `device_slug` is `device`. With several matching
+    /// Read the artifact block of one selection out of an `edge.lock.json`:
+    /// the selection whose `component` is `component` and, when given,
+    /// whose `device_slug` is `device`. With several matching
     /// selections and no `device`, the call refuses rather than guessing.
     public static func fromEdgeLock(_ lockURL: URL, component: String, device: String? = nil) throws -> Ref {
       let lock = try JSONDecoder().decode(EdgeLock.self, from: Data(contentsOf: lockURL))
@@ -173,7 +168,7 @@ public actor OdaiModelStore {
       case .downloadInProgress(let r): return "a download of \(r.file) is already in progress on this store"
       case .selectionNotFound(let c, let d): return "no selection for component \(c)\(d.map { " on \($0)" } ?? "") in the lock"
       case .ambiguousSelection(let c, let ds): return "component \(c) has \(ds.count) selections (\(ds.joined(separator: ", "))); pass device:"
-      case .noArtifact(let c, let d): return "selection \(c) on \(d) has no artifact block (run edge add again, or odai fetch --lock cannot deliver it)"
+      case .noArtifact(let c, let d): return "selection \(c) on \(d) has no artifact block in the lock"
       }
     }
   }
@@ -342,7 +337,7 @@ public actor OdaiModelStore {
     }.value
   }
 
-  // Sidecar: same keys as the host's `<file>.odai.json` (odai fetch).
+  // Sidecar: `<file>.odai.json`.
   private nonisolated func sidecarURL(_ final: URL) -> URL {
     final.deletingLastPathComponent().appendingPathComponent(final.lastPathComponent + ".odai.json")
   }

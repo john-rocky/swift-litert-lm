@@ -1,7 +1,7 @@
 # Roadmap
 
 - [x] Easy mode spine: catalog, downloader, `LiteRTChat` (text · image · audio)
-- [x] **G0** — Gemma 4 E2B text + image + audio on a physical iPhone (tok/s + memory recorded above)
+- [x] **G0** — Gemma 4 E2B text + image + audio on a physical iPhone ([what ran](verified-on-device.md))
 - [x] Easy-mode sample app (`Samples/LiteRTDemo`, clone-and-run) + headless G0 self-test
 - [x] Multimodal chat verified on device: one `.all` engine handles text + image + audio in one conversation
 - [x] **G1** — `LiteRTLanguageModel` / `LiteRTExecutor`: `LanguageModelSession(model:)` drives LiteRT-LM end-to-end via the real FM API (`respond` + `streamResponse`), device-verified on iPhone 17 Pro

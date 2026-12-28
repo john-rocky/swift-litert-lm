@@ -20,7 +20,7 @@ packages:
     # The package at the repository root (two levels up).
     path: ../..
   LiteRTLMFoundationModels:
-    # The lean upstream-PR-candidate FM adapter (depends only on the LiteRTLM core).
+    # The lean FM adapter (depends only on the LiteRTLM core).
     path: ../../pr/LiteRTLMFoundationModels
 
 targets:

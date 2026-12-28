@@ -43,8 +43,7 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   /// The model can emit a thinking block before its answer.
   /// On an iPhone 18 Pro with LiteRT-LM v0.20.1, the file loaded through
   /// `LiteRTChat(modelFileURL:)` answered two turns in one chat, a turn in a
-  /// new chat, and a turn in a new chat after cancellation. The measured
-  /// footprint was about 390 to 510 MB.
+  /// new chat, and a turn in a new chat after cancellation.
   case qwen3_0_6B
 
   // MARK: Download coordinates
@@ -133,8 +132,8 @@ public enum LiteRTModel: String, CaseIterable, Sendable {
   }
 
   /// Minimum physical RAM (bytes) we consider safe to load this model on.
-  /// For Qwen3 0.6B, the 2 GB cutoff leaves headroom for the app and OS above
-  /// the observed 390 to 510 MB footprint. The cutoff is a conservative default.
+  /// For Qwen3 0.6B, the 2 GB cutoff leaves headroom for the app and OS. The cutoff
+  /// is a conservative default.
   public var minimumDeviceRAM: Int64 {
     switch self {
     case .gemma4_E2B: return 7_000_000_000  // ~ comfortably above the 2.6 GB weights + working set

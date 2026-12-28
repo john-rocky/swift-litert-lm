@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Foundation Models backend from an `edge.lock.json` (ODAI glue).
+// Foundation Models backend from an `edge.lock.json`.
 //
-// The two developer lines an `edge add <component>` project ends with:
+// An app with an `edge.lock.json` needs two lines:
 //
 //   let model   = try await LiteRTLanguageModel.fromEdgeLock(lockURL, component: "gemma4", store: store)
 //   let session = LanguageModelSession(model: model)      // Apple's exact API
@@ -34,11 +34,11 @@ import LiteRTLM
 @available(iOS 27.0, macOS 27.0, *)
 extension LiteRTLanguageModel {
 
-  /// Build the backend for the `component` an `edge add` wrote into `lockURL`.
+  /// Build the backend for the `component` that `lockURL` names.
   ///
   /// - Parameters:
   ///   - lockURL: The project's `edge.lock.json` (bundle it, or ship it as a resource).
-  ///   - component: The `edge add` component (`gemma4`, `lfm`, ...).
+  ///   - component: The lock's component (`gemma4`, `lfm`, ...).
   ///   - device: The lock's `device_slug` to use when the lock has several
   ///     selections for the component; nil is fine for a single selection.
   ///   - store: Where verified files live (this lean package has no default

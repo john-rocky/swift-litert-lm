@@ -3,7 +3,7 @@
 This package puts two faces on Google's official [LiteRT-LM](https://github.com/google-ai-edge/litert-lm) runtime:
 
 - **Easy mode** — `LiteRTChat(.gemma4_E2B)`: auto-download, memory-safe, Metal GPU, multimodal. The fastest path from zero to a Gemma 4 chat on a real device.
-- **FM mode** — `LiteRTLanguageModel`: a backend for Apple's **Foundation Models** API. Drive LiteRT through `LanguageModelSession(model:)` with the full FM surface — `respond` / `streamResponse`, `@Generable` guided generation, `Tool` calling, and **image / audio / video understanding that Apple's own system model does not offer.** All device-verified on iPhone 17 Pro.
+- **FM mode** — `LiteRTLanguageModel`: a backend for Apple's **Foundation Models** API. Drive LiteRT through `LanguageModelSession(model:)` with `respond` / `streamResponse`, `@Generable` guided generation, `Tool` calling and image attachments. Audio and video frames go through Easy mode.
 
 Apple opened Foundation Models to custom backends in iOS 27 — any type conforming to its `LanguageModel` protocol can drive a `LanguageModelSession`. Apple's own conformers are `SystemLanguageModel` (on-device) and `PrivateCloudComputeLanguageModel` (Private Cloud Compute). `LiteRTLanguageModel` adds Google's runtime as a third-party **on-device** backend — Gemma 4 today, and any `.litertlm` you bring.
 
@@ -12,10 +12,10 @@ Apple opened Foundation Models to custom backends in iOS 27 — any type conform
 One dependency:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.3.1")   // product: LiteRTFoundation
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.0")   // product: LiteRTFoundation
 ```
 
-This runs LiteRT-LM v0.19.1 (C API 1.0.0). Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0. What v0.19.0 changes for an app is in [LiteRT-LM v0.19.0](litert-lm-v0.19.0.md).
+This runs LiteRT-LM v0.21.0 (C API 1.2.0).
 
 Five lines to a streaming Gemma 4 chat:
 
@@ -33,8 +33,6 @@ Check that it resolves and builds on your Mac before you open Xcode:
 ```bash
 git clone https://github.com/john-rocky/swift-litert-lm && cd swift-litert-lm && swift build
 ```
-
-Measured on an iPhone 18 Pro (iOS 27.2) with LiteRT-LM v0.19.0: ~88 tok/s decode (warm), ~507 MB footprint for `LiteRTChat(.gemma4_E2B)` ([full table](verified-on-device.md)).
 
 ## Quickstart, in full
 
@@ -83,8 +81,10 @@ let colors = try await session.respond(generating: PrimaryColors.self) { "List t
 // Tools — the model calls your FM Tool; FM runs it and feeds the result back.
 let withTool = LanguageModelSession(model: model, tools: [WeatherTool()])
 let weather  = try await withTool.respond(to: "What's the weather in Tokyo?")
-
 ```
+
+`PrimaryColors` is your own `@Generable` type, and `WeatherTool` is your own `FoundationModels.Tool`. Write that
+name in full: this package also exports a type called `Tool`.
 
 > **Audio / video through the FM API — removed in Xcode 27 beta 5.** Apple's
 > transcript has no audio/video segment; earlier 27.0 betas exposed a
@@ -107,6 +107,7 @@ let weather  = try await withTool.respond(to: "What's the weather in Tokyo?")
 | Model | Modalities | Size | Notes |
 |---|---|---|---|
 | `.gemma4_E2B` | text · image · audio | ~2.6 GB | Default hero. The E2B variant whose vision path works on iOS. |
+| `.qwen3_0_6B` | text | 343 MB | From version 0.5.0. |
 
 ## Projects using swift-litert-lm
 

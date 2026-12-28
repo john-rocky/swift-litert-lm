@@ -1,4 +1,4 @@
-// Device self-test for the LEAN upstream-candidate adapter
+// Device self-test for the lean adapter
 // (`pr/LiteRTLMFoundationModels`) — not the app-layer FM. Verifies the minimal
 // configuration (respond / guided / tools) runs through a real
 // `LanguageModelSession` on device. Launch with LITERT_LEAN_FM=1.

@@ -28,10 +28,12 @@ public enum AudioInput: Sendable {
 }
 
 /// A ready-to-use LiteRT-LM chat session backed by the Metal GPU.
-public final class LiteRTChat {
+///
+/// It is `Sendable`: keep it in a `@MainActor` view model and call it from there.
+public final class LiteRTChat: @unchecked Sendable {
 
-  /// The catalog model this session is running, or `nil` when loaded from a
-  /// custom local file via `init(modelFileURL:)`.
+  /// The catalog model this session is running, or `nil` for a local file or
+  /// another Hugging Face repo.
   public let model: LiteRTModel?
   /// The modalities actually brought up for this session.
   public let modalities: Modality
@@ -39,7 +41,11 @@ public final class LiteRTChat {
   public let modelPath: String
 
   private let engine: Engine
-  private let conversation: Conversation
+  private let conversationConfig: ConversationConfig
+  // `lock` guards `current`, the only state that changes. That makes the class safe to send.
+  private let lock = NSLock()
+  private var current: Conversation
+  private var conversation: Conversation { lock.withLock { current } }
 
   // MARK: Lifecycle
 
@@ -61,11 +67,7 @@ public final class LiteRTChat {
   ///   - sampler: Sampling configuration for generation. Defaults to a balanced
   ///     chat sampler. (A non-nil sampler also avoids a benchmark-mode crash.)
   ///   - prewarm: Run a tiny throwaway generation during setup, so the user's first
-  ///     message is not the engine's first generation. On by default. Measured on
-  ///     LiteRT-LM v0.19.0, iPhone 18 Pro, text only, temperature 0, thermal state
-  ///     fair to serious, two runs per order: first-message decode 46–57 tok/s with
-  ///     it, 41–56 without, no consistent difference; setup 0.6–0.9 s with it,
-  ///     0.5–0.6 s without.
+  ///     message is not the engine's first generation. On by default.
   ///   - onDownloadProgress: Called on the first run as the model downloads.
   /// - Throws: `LiteRTChatError` for memory/availability problems, `LiteRTLMError`
   ///   for engine failures, or a download error.
@@ -117,8 +119,7 @@ public final class LiteRTChat {
       maxNumTokens: model.defaultMaxTokens,
       cacheDir: caches?.path,
       speculativeDecodingConfig: SpeculativeDecodingConfig(mode: speculativeDecoding ? .on : .off),
-      // Engine default is 1 image/conversation (a 2nd image overwrites the 1st);
-      // allow several so multi-image chats work when vision is enabled.
+      // Reserve multiple vision slots when the runtime uses the legacy image limit.
       maxNumImages: wanted.contains(.vision) ? 16 : nil
     )
     let engine = Engine(engineConfig: config)
@@ -134,16 +135,17 @@ public final class LiteRTChat {
       let warmup = try await engine.createConversation(
         with: ConversationConfig(
           samplerConfig: activeSampler, visualTokenBudget: conversationVisualTokenBudget))
+      defer { warmup.close() }
       for try await _ in warmup.sendMessageStream(Message("Hi")) {}
     }
 
-    let conversation = try await engine.createConversation(
-      with: ConversationConfig(
-        samplerConfig: activeSampler, visualTokenBudget: conversationVisualTokenBudget))
+    let conversationConfig = ConversationConfig(
+      samplerConfig: activeSampler, visualTokenBudget: conversationVisualTokenBudget)
+    let conversation = try await engine.createConversation(with: conversationConfig)
 
     self.init(
       model: model, modalities: wanted, modelPath: path,
-      engine: engine, conversation: conversation)
+      engine: engine, conversationConfig: conversationConfig, conversation: conversation)
   }
 
   /// Bring up a chat session from a **local `.litertlm` file** — no catalog, no
@@ -205,8 +207,7 @@ public final class LiteRTChat {
       maxNumTokens: maxTokens,
       cacheDir: caches?.path,
       speculativeDecodingConfig: SpeculativeDecodingConfig(mode: speculativeDecoding ? .on : .off),
-      // Engine default is 1 image/conversation (a 2nd image overwrites the 1st);
-      // allow several so multi-image chats work when vision is enabled.
+      // Reserve multiple vision slots when the runtime uses the legacy image limit.
       maxNumImages: modalities.contains(.vision) ? 16 : nil
     )
     let engine = Engine(engineConfig: config)
@@ -217,16 +218,17 @@ public final class LiteRTChat {
       let warmup = try await engine.createConversation(
         with: ConversationConfig(
           samplerConfig: activeSampler, visualTokenBudget: conversationVisualTokenBudget))
+      defer { warmup.close() }
       for try await _ in warmup.sendMessageStream(Message("Hi")) {}
     }
-    let conversation = try await engine.createConversation(
-      with: ConversationConfig(
-        samplerConfig: activeSampler, thinkingConfig: thinking,
-        visualTokenBudget: conversationVisualTokenBudget))
+    let conversationConfig = ConversationConfig(
+      samplerConfig: activeSampler, thinkingConfig: thinking,
+      visualTokenBudget: conversationVisualTokenBudget)
+    let conversation = try await engine.createConversation(with: conversationConfig)
 
     self.init(
       model: nil, modalities: modalities, modelPath: url.path,
-      engine: engine, conversation: conversation)
+      engine: engine, conversationConfig: conversationConfig, conversation: conversation)
   }
 
   /// Bring up a chat session from **any Hugging Face repo** that hosts a
@@ -279,13 +281,14 @@ public final class LiteRTChat {
 
   private init(
     model: LiteRTModel?, modalities: Modality, modelPath: String,
-    engine: Engine, conversation: Conversation
+    engine: Engine, conversationConfig: ConversationConfig, conversation: Conversation
   ) {
     self.model = model
     self.modalities = modalities
     self.modelPath = modelPath
     self.engine = engine
-    self.conversation = conversation
+    self.conversationConfig = conversationConfig
+    self.current = conversation
   }
 
   // MARK: Generation
@@ -318,7 +321,8 @@ public final class LiteRTChat {
     _ prompt: String, image: Data? = nil, images: [Data] = [], audio: AudioInput? = nil,
     maxOutputTokens: Int?
   ) -> AsyncThrowingStream<String, Error> {
-    AsyncThrowingStream { continuation in
+    let conversation = self.conversation
+    return AsyncThrowingStream { continuation in
       let task = Task {
         do {
           var requested: Modality = []
@@ -357,9 +361,26 @@ public final class LiteRTChat {
     return out
   }
 
-  /// Cancel the in-flight generation, if any. The stream throws, and so does every
-  /// later turn on this `LiteRTChat`: release it, then create a new one for the next turn.
-  public func cancel() throws { try conversation.cancel() }
+  /// Stop the answer that is streaming. Does nothing when no answer is streaming, or when it
+  /// was already stopped. After it stops an answer, call `reset()` before the next message;
+  /// until then, `lastBenchmark()` throws too.
+  public func cancel() throws {
+    do { try conversation.cancel() } catch LiteRTLMError.conversation(.notAlive) {}
+  }
+
+  /// Start a new, empty conversation on the model that is already loaded.
+  ///
+  /// Use it for a "new chat" button, and after `cancel()`, which ends the conversation. The model
+  /// stays in memory, so nothing is loaded again. If an answer is still streaming, it stops and
+  /// its stream throws. If `reset()` itself throws, the chat has no conversation: call it again,
+  /// or make a new `LiteRTChat`.
+  public func reset() async throws {
+    let old = conversation
+    old.close()
+    let next = try await engine.createConversation(with: conversationConfig)
+    // Of two resets at once, the first one to get here wins.
+    lock.withLock { if current === old { current = next } }
+  }
 
   /// Engine-measured benchmark info for the most recent turn (prefill/decode
   /// tokens-per-second, time-to-first-token). Requires `enableBenchmark: true`

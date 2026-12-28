@@ -1,6 +1,6 @@
 # swift-litert-lm
 
-Gemma 4 on iPhone as a Swift package. On 2026-11-05, Gemma 4 E2B decoded at about 88 tokens per second once warm, on an iPhone 18 Pro with LiteRT-LM v0.19.0. Add one dependency and your app downloads the model, then chats on the Metal GPU with text, images and audio. Other `.litertlm` models load the same way, and the package can also act as a backend for Apple's Foundation Models API on iOS 27.
+Run Gemma 4 and other open models inside your iPhone or Mac app. Add one Swift package, and your app downloads the model, then chats on the Metal GPU with text, images and audio, with no server. On iOS 27 the same model also works behind Apple's own `LanguageModelSession`.
 
 To try it before you write any app code, run its command line chat on a Mac, without an Xcode project:
 
@@ -23,7 +23,9 @@ This is a community package over Google's [LiteRT-LM](https://github.com/google-
 The simplest way in is `LiteRTChat`. In Xcode, paste the repo URL into **File → Add Package Dependencies…** and add the `LiteRTFoundation` product. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.5.0")
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.0")
+// and in your target's dependencies:
+.product(name: "LiteRTFoundation", package: "swift-litert-lm")
 ```
 
 Then stream a Gemma 4 chat. The first run downloads about 2.6 GB from Hugging Face, and later runs reuse it:
@@ -42,8 +44,6 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 
 Run it on a physical device with at least 7 GB of RAM. Below that, `LiteRTChat` refuses to load the model instead of letting iOS kill the app, and the iOS Simulator falls back to the CPU.
 
-On an iPhone 18 Pro with iOS 27.2 and LiteRT-LM v0.19.0, Gemma 4 E2B decodes at about 88 tok/s once warm.
-
 For a photo, or for text, image and audio together:
 
 ```swift
@@ -57,6 +57,13 @@ let answer = try await chat.respond("Transcribe and summarize.", audio: .file(wa
 ```
 
 Video goes in as frames. `VideoFrameSampler` samples them, and `respond` takes them as `images:`.
+
+A stop button and a new-chat button keep the model in memory, so the next answer starts without loading it again:
+
+```swift
+try chat.cancel()         // stops the answer; its stream ends with an error
+try await chat.reset()    // starts a new, empty conversation on the same model
+```
 
 From version 0.5.0, `LiteRTChat(.qwen3_0_6B)` runs Qwen3 0.6B, a text-only model with a 343 MB download.
 
@@ -79,7 +86,7 @@ let colors = try await session.respond(generating: PrimaryColors.self) {
     "List three primary colors."
 }
 
-// Tools. WeatherTool is your own Tool, and the framework runs it for the model.
+// Tools. WeatherTool is your own FoundationModels.Tool, and the framework runs it for the model.
 let withTool = LanguageModelSession(model: model, tools: [WeatherTool()])
 let weather  = try await withTool.respond(to: "What's the weather in Tokyo?")
 ```
@@ -138,7 +145,7 @@ let chat = try await LiteRTChat(
     fileName: "gemma-4-E4B-it.litertlm")   // text-only by default; pass modalities: .all if it has them
 ```
 
-On an iPhone 18 Pro with `modalities: .all`, this Gemma 4 E4B file answered text in the first chat of one process, and audio in the first chat of another. Its image turn failed, and a second chat in the same process could not be created: see [Runs on LiteRT-LM v0.20.1](docs/verified-on-device.md#runs-on-litert-lm-v0201).
+On an iPhone 18 Pro with LiteRT-LM v0.20.1 and `modalities: .all`, this Gemma 4 E4B file answered text and audio, its photo turn failed, and a second `LiteRTChat` in the same process could not be created ([what ran](docs/verified-on-device.md#runs-on-litert-lm-v0201)). For photos on an iPhone, use Gemma 4 E2B. For a new chat, call `reset()`.
 
 To load a file that is already on the device:
 
@@ -153,17 +160,18 @@ let session = LanguageModelSession(model: model)
 
 ## Requirements
 
-- iOS 16+ / macOS 13+ for Easy mode. FM mode requires the iOS 27 SDK.
+- iOS 16+ / macOS 13+ for Easy mode. FM mode requires the iOS 27 SDK, and iOS 27 or macOS 27 on the device.
+- Swift 5 or Swift 6 language mode. For Swift 6, use version 0.6.0 or later.
 - An iPhone or a Mac for Metal GPU inference, not the Simulator.
 - No memory entitlement: the sample app has none.
-- Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
+- Version 0.6.0 runs LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
 
 ## Documentation
 
 - [Fine-tuned model to iPhone](docs/recipe-hf-finetune-to-iphone.md): convert with hf-to-litertlm, add it to an app, verify
 - [Other ways to ship the model](docs/shipping-the-model.md): your own host, bundling, On-Demand Resources
-- [LiteRT-LM v0.19.0](docs/litert-lm-v0.19.0.md): what changes for an app, and what to do after a turn throws
-- [Verified on device](docs/verified-on-device.md): the full table and how it was measured
+- [LiteRT-LM v0.19.0](docs/litert-lm-v0.19.0.md): what changed for an app in that version
+- [Verified on device](docs/verified-on-device.md): what ran on an iPhone, and on which version
 - [Sample app details](docs/sample-app.md): self-tests and the demo-video mode
 - [What Easy mode handles](docs/easy-mode.md): the downloader, memory checks and the model catalog
 - [Why the wrapper is vendored](docs/why-vendor.md)

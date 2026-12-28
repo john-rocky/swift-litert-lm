@@ -14,8 +14,7 @@
 
 // `OdaiModelStore` over the parent package's `ModelDownloader`, against a
 // loopback HTTP/1.1 server (POSIX socket, one thread per connection). No model
-// file, no network beyond 127.0.0.1, no token. The same three shapes the host
-// `odai fetch` and the Android `ModelStore` tests cover: an interrupted
+// file, no network beyond 127.0.0.1, no token. The transfer cases: an interrupted
 // transfer resumes with `Range` (here: the downloader's chunk bitmap), wrong
 // bytes are discarded and the previously verified file is kept, offline never
 // opens a connection.
@@ -389,7 +388,7 @@ final class OdaiModelStoreTests: XCTestCase {
     XCTAssertTrue(server.requests.isEmpty)
   }
 
-  /// `Ref.fromEdgeLock` reads the odai lock shape (`selections[].artifact`,
+  /// `Ref.fromEdgeLock` reads the lock's shape (`selections[].artifact`,
   /// snake_case keys) and refuses to guess between several selections.
   func testRefFromEdgeLockReadsTheArtifactBlock() throws {
     let lock = """

@@ -765,13 +765,23 @@ final class ChatViewModel: ObservableObject {
     if environment["LITERT_UI_CHECK"] != nil { await runUICheck() }
   }
 
-  /// A `LiteRTChat` whose turn threw keeps throwing on later turns: release it and
-  /// load a new one. The messages stay on screen; the new chat has no history.
+  /// A conversation whose turn threw may keep throwing: start a new one on the loaded
+  /// model, or load the model again if that throws. The messages stay on
+  /// screen; the new conversation has no history.
   private func restartChat(noteIn index: Int) async {
-    releaseEngine()
-    // Give the native engine a moment to free GPU memory before the next one loads.
-    try? await Task.sleep(nanoseconds: 800_000_000)
-    await load(source, runScripts: false)
+    var restarted = false
+    do {
+      try await chat?.reset()
+      restarted = chat != nil
+    } catch {
+      reproLog("reset failed: \(error.localizedDescription)")
+    }
+    if !restarted {
+      releaseEngine()
+      // Give the native engine a moment to free GPU memory before the next one loads.
+      try? await Task.sleep(nanoseconds: 800_000_000)
+      await load(source, runScripts: false)
+    }
     if isReady {
       messages[index].text += "\nThe chat was restarted. The model no longer remembers earlier messages."
     }
@@ -883,8 +893,8 @@ final class ChatViewModel: ObservableObject {
     reproLog("send start, promptChars=\(prompt.count)")
     var turnThrew = false
     do {
-      // Bound inside this block: the restart below needs the last reference gone,
-      // or the old engine stays resident while the new one loads.
+      // Bound inside this block: if the restart below has to load the model again, the last
+      // reference must be gone, or the old engine stays resident while the new one loads.
       guard let chat else { return }
       for try await delta in chat.stream(prompt, image: image, images: frames ?? [], audio: audio) {
         deltaCount += 1

@@ -1,8 +1,7 @@
 // swift-tools-version: 5.9
 //
 // LiteRTLMFoundationModels — the *lean* Apple Foundation Models backend for
-// LiteRT-LM, carved out as a candidate to contribute upstream to
-// google-ai-edge/litert-lm's Swift API.
+// LiteRT-LM.
 //
 // It depends on **only the LiteRT-LM core Swift wrapper** (the `LiteRTLM`
 // product — `Engine` / `Conversation` / `Message` / …) plus Apple's
@@ -13,8 +12,7 @@
 // unaffected.
 //
 // This nested package exists to *prove the carve compiles against the core
-// alone*. For the actual PR these files would be added as a gated module/target
-// inside the upstream Swift package.
+// alone*.
 
 import PackageDescription
 
