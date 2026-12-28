@@ -188,9 +188,8 @@ public final class LiteRTExecutor: LanguageModelExecutor {
         initialMessages: plan.history,
         samplerConfig: try? SamplerConfig(topK: 40, topP: 0.95, temperature: temperature),
         visualTokenBudget: visualTokenBudget))
-    // Hold the conversation until its stream has been read, also under optimization: the last
-    // reference must not fall on the runtime's callback thread (see `endStream` in LiteRTLM).
-    defer { withExtendedLifetime(conversation) {} }
+    // Release this request's native conversation when the request ends.
+    defer { conversation.close() }
 
     if !tools.isEmpty {
       // Tool mode: buffer the output; if it's a tool call, emit a ToolCalls event
@@ -799,8 +798,8 @@ private actor LazyEngine {
     if let engineTask { return try await engineTask.value }
     let configuration = self.configuration
     let task = Task {
-      // Bring up the vision + audio towers so image attachments and audio custom
-      // segments work through the FM API. Backends come from the configuration
+      // Bring up the towers the configuration names: vision, so image attachments work through
+      // the FM API, and audio. Backends come from the configuration
       // (Gemma 4 E2B: both CPU — vision Metal fails STABLEHLO_COMPOSITE, audio is
       // CPU-only). The visual-token budget is applied per conversation in
       // `respond`, so no process-global flags are touched here.
@@ -810,9 +809,7 @@ private actor LazyEngine {
         visionBackend: configuration.visionBackend,
         audioBackend: configuration.audioBackend,
         maxNumTokens: configuration.maxTokens, cacheDir: caches?.path,
-        // Engine default is 1 image/conversation (a 2nd image overwrites the 1st);
-        // allow several so multi-image prompts and video frames work, matching
-        // the Easy-mode configuration.
+        // Reserve multiple vision slots when the runtime uses the legacy image limit.
         maxNumImages: configuration.visionBackend != nil ? 16 : nil)
       let created = Engine(engineConfig: config)
       try await created.initialize()
@@ -833,7 +830,7 @@ private actor LazyEngine {
     if warmed { return }
     warmed = true
     let warmup = try await engine.createConversation()
-    defer { withExtendedLifetime(warmup) {} }
+    defer { warmup.close() }
     for try await _ in warmup.sendMessageStream(Message("Hi")) {}
   }
 

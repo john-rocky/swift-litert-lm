@@ -6,7 +6,7 @@
 // This package layers two faces on top of Google's official LiteRT-LM runtime:
 //   • Easy mode  — `LiteRTChat(.gemma4_E2B)`: auto-download, memory-safe, GPU.
 //   • FM mode    — `LiteRTLanguageModel`: an Apple Foundation Models backend
-//                  (added in a later phase; needs the iOS 27 SDK).
+//                  (needs the iOS 27 SDK).
 //
 // The native runtime ships as prebuilt xcframeworks attached to the official
 // LiteRT-LM GitHub releases. We depend on those binary artifacts directly
@@ -19,7 +19,7 @@
 
 import PackageDescription
 
-let liteRTLMVersion = "v0.20.1"
+let liteRTLMVersion = "v0.21.0"
 
 let package = Package(
   name: "swift-litert-lm",
@@ -28,7 +28,7 @@ let package = Package(
     .macOS(.v13),
   ],
   products: [
-    // The developer-facing library: Easy mode now, FM mode later.
+    // The developer-facing library: Easy mode and FM mode.
     .library(name: "LiteRTFoundation", targets: ["LiteRTFoundation"]),
     // The vendored official wrapper, exposed for power users who want the raw
     // LiteRT-LM `Engine` / `Conversation` API.
@@ -41,13 +41,13 @@ let package = Package(
       name: "CLiteRTLM",
       url:
         "https://github.com/google-ai-edge/LiteRT-LM/releases/download/\(liteRTLMVersion)/CLiteRTLM.xcframework.zip",
-      checksum: "f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28"
+      checksum: "1bc82b9f478bd4dff4435adf8c23ebf499aa1891c44240a79476b916c7fa5ec5"
     ),
     .binaryTarget(
       name: "CLiteRTLM_mac",
       url:
         "https://github.com/google-ai-edge/LiteRT-LM/releases/download/\(liteRTLMVersion)/CLiteRTLM_mac.xcframework.zip",
-      checksum: "218b155de9ec297c208033d53644250f535daba7f2338e7830eac4f7c8315095"
+      checksum: "66eaa42dd57674203788a013d002fc6ac16da82a2608b84ebe25f98ac5da224e"
     ),
 
     // ── Vendored official Swift wrapper (Apache-2.0, see NOTICE) ─────────────
@@ -63,7 +63,7 @@ let package = Package(
       // unusable as a remote SwiftPM dependency.
     ),
 
-    // ── Our layer: Easy mode + downloader + model catalog (+ FM mode later) ──
+    // ── Our layer: Easy mode + downloader + model catalog + FM mode ──
     .target(
       name: "LiteRTFoundation",
       dependencies: ["LiteRTLM"],
