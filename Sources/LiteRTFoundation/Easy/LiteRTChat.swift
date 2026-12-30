@@ -373,6 +373,7 @@ public final class LiteRTChat: @unchecked Sendable {
       }
       Task {
         var full = false
+        var begun = false
         var failure: Error?
         do {
           var requested: Modality = []
@@ -396,7 +397,12 @@ public final class LiteRTChat: @unchecked Sendable {
           if cancelled { try? conversation.cancel() }
           for try await chunk in chunks {
             if chunk.finishReason == "max_tokens" { full = true }
-            let delta = chunk.toString
+            var delta = chunk.toString
+            if !begun {
+              // A model that can think, like Qwen3, opens its answer with blank lines.
+              delta = String(delta.drop(while: \.isNewline))
+              begun = !delta.isEmpty
+            }
             if !delta.isEmpty, lock.withLock({ !turn.cancelled }) { continuation.yield(delta) }
           }
         } catch {

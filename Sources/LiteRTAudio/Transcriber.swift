@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(LiteRTLM)
+import LiteRTLM
+#endif
 #if canImport(LiteRTFoundation)
 import LiteRTFoundation
 #endif
@@ -72,7 +75,7 @@ enum AudioError: LocalizedError {
 /// stream waits until the first one ends.
 public struct Transcriber: Sendable {
   let graphs = LoadedGraphs()
-  #if canImport(LiteRTFoundation)
+  #if canImport(LiteRTLM)
   private let modelUse = ModelUse()
   #endif
   let model: AudioModel
@@ -90,8 +93,10 @@ public struct Transcriber: Sendable {
     onProgress: (@Sendable (DownloadProgress) -> Void)? = nil
   ) async throws {
     #if canImport(LiteRTFoundation)
+    #if canImport(LiteRTLM)
     let downloadUse = ModelUse()
     defer { withExtendedLifetime(downloadUse) {} }
+    #endif
     guard backend.threads > 0 else { throw AudioError.message("CPU thread count must be positive") }
     let directory = try FileManager.default.url(
       for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true

@@ -57,6 +57,8 @@ struct WindowReader {
   static let sampleRate = 16_000
   static let limit = 479_840
   static let minimum = 320
+  /// With less than two seconds at the end of a file, the model tends to write a word that nobody said.
+  static let shortestEnd = 2 * sampleRate
   private let origin: TimeInterval
   let read: () throws -> [Float]?
   private var pending: [Float] = []
@@ -70,14 +72,14 @@ struct WindowReader {
   }
 
   mutating func next() throws -> AudioWindow? {
-    while !eof && pending.count <= Self.limit {
+    while !eof && pending.count <= Self.limit + Self.shortestEnd {
       try Task.checkCancellation()
       if let chunk = try read() { pending.append(contentsOf: chunk) }
       else { eof = true }
     }
     guard !pending.isEmpty else { return nil }
     let count = pending.count > Self.limit ? quietCut() : pending.count
-    let position = WindowPosition(index: index, offset: offset, count: count, origin: origin, isLast: eof)
+    let position = WindowPosition(index: index, offset: offset, count: count, origin: origin, isLast: eof && count == pending.count)
     let window = AudioWindow(position: position, samples: Array(pending.prefix(count)))
     pending.removeFirst(count)
     offset += count
@@ -96,7 +98,7 @@ struct WindowReader {
     var sum = (start..<(start + width)).reduce(0.0) { $0 + power($1) }
     var best = sum
     var center = start + width / 2
-    for end in (start + width)..<Self.limit {
+    for end in (start + width)..<min(Self.limit, pending.count - Self.shortestEnd) {
       sum += power(end) - power(end - width)
       if sum <= best {
         best = sum

@@ -87,6 +87,9 @@ public actor ModelDownloader {
     let size: Int64
     let etag: String?
 
+    var ranged: Bool { strong && size > chunkSize }
+    var count: Int { ranged ? Int((size - 1) / chunkSize + 1) : 1 }
+
     var strong: Bool {
       guard let etag, etag.first == "\"", etag.last == "\"", etag.count >= 2 else { return false }
       return !etag.dropFirst().dropLast().contains("\"")
@@ -103,6 +106,17 @@ public actor ModelDownloader {
       guard let size = file(url)?.size, size < 1_048_576,
         let data = try? Data(contentsOf: url) else { return nil }
       return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func partial(at destination: URL) -> Record? {
+      guard let record = read(destination.appendingPathExtension("dl-bits")),
+        record.source.size > 0, record.done.count == record.source.count,
+        let part = file(destination.appendingPathExtension("partial")),
+        part.inode == record.inode, part.size <= record.source.size,
+        record.done.indices.allSatisfy({ i in
+          record.done[i] == 0 || (record.done[i] == 1 && min(Int64(i + 1) * chunkSize, record.source.size) <= part.size)
+        }) else { return nil }
+      return record
     }
 
     func save(_ url: URL) throws {
@@ -123,6 +137,10 @@ public actor ModelDownloader {
     guard let local = file(url), let note = Record.read(url.appendingPathExtension("dl-info")),
       note.done.isEmpty, note.inode == local.inode, note.source.size > 0 else { return nil }
     return note.source.size
+  }
+
+  static func trackedPartial(_ destination: URL) -> Bool {
+    Record.partial(at: destination) != nil
   }
 
   private static func recorded(_ url: URL, at destination: URL) -> Bool {
@@ -160,21 +178,18 @@ public actor ModelDownloader {
     try fm.createDirectory(at: directory, withIntermediateDirectories: true)
     let staging = destination.appendingPathExtension("partial")
     let bits = destination.appendingPathExtension("dl-bits")
-    let ranged = source.strong && size > chunkSize
-    let count = ranged ? Int((size - 1) / chunkSize + 1) : 1
+    let ranged = source.ranged
     let volume = ModelStorage(modelsDirectory: directory)
     var state: Record
-    if ranged, let old = Record.read(bits), old.source == source, old.done.count == count,
-      let partial = file(staging), partial.inode == old.inode, partial.size <= size,
-      old.done.indices.allSatisfy({ i in
-        old.done[i] == 0 || (old.done[i] == 1 && min(Int64(i + 1) * chunkSize, size) <= partial.size)
-      }) {
+    if ranged, let old = Record.partial(at: destination), old.source == source {
       state = old
     } else {
       if fm.fileExists(atPath: bits.path) { try fm.removeItem(at: bits) }
       try Data().write(to: staging, options: .atomic)
       guard let partial = file(staging) else { throw err("Could not create the model file.") }
-      state = Record(source: source, inode: partial.inode, done: Array(repeating: 0, count: count))
+      state = Record(source: source, inode: partial.inode, done: Array(repeating: 0, count: source.count))
+      // Cancellation can precede the first completed range.
+      try state.save(bits)
       excludeFromBackup(staging)
     }
 

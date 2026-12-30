@@ -1,10 +1,8 @@
 import Foundation
+import LiteRTGraph
 
-protocol GraphSignature {
-  func write(_ names: [String], _ value: Int32) throws
-  func write(_ names: [String], _ values: ArraySlice<Float>) throws
-  func read(_ names: [String], into values: inout [Float]) throws
-  func run() throws
+private extension AudioBackend {
+  var compute: TFLiteModel.Compute { isGPU ? .gpu(.float16) : .cpu(threads: threads) }
 }
 
 private struct MelWindow: Sendable {
@@ -48,7 +46,7 @@ extension Transcriber {
               let url = melURLs[bucket.label] else {
           throw AudioError.message("Missing mel graph for a window of \(window.samples.count) samples")
         }
-        let mel = try graphs.mel.open(url, backend: .cpu(threads: 2))
+        let mel = try graphs.mel.open(url, compute: .cpu(threads: 2))
         var audio = window.samples
         audio.append(contentsOf: repeatElement(0, count: bucket.capacity - audio.count))
         try mel.write(["audio", "args_0"], audio[...])
@@ -75,7 +73,7 @@ extension Transcriber {
           throw AudioError.message("Missing encoder for bucket \(bucket.label)")
         }
         let key = model == .phonon2_5English ? "enc\(bucket.label)" : nil
-        let encoder = try graphs.encoder.open(url, key: key, backend: backend)
+        let encoder = try graphs.encoder.open(url, key: key, compute: backend.compute)
         try encoder.write(["features", "args_0"], window.features[...])
         try encoder.write(["mel_mask", "args_1"], window.mask[...])
         try encoder.run()
@@ -87,8 +85,8 @@ extension Transcriber {
     }, makeDecoder: {
       return { (window: EncodedWindow) in
         guard window.frames > 0 else { return window.position.segment() }
-        let predict = try graphs.decoder.open(decoderURL, key: "predict", backend: .cpu(threads: 1))
-        let joint = try graphs.decoder.open(decoderURL, key: "joint", backend: .cpu(threads: 1))
+        let predict = try graphs.decoder.open(decoderURL, key: "predict", compute: .cpu(threads: 1))
+        let joint = try graphs.decoder.open(decoderURL, key: "joint", compute: .cpu(threads: 1))
         var h = [Float](repeating: 0, count: 2 * TDT.rowWidth)
         var c = h
         var decOut = [Float](repeating: 0, count: TDT.rowWidth)

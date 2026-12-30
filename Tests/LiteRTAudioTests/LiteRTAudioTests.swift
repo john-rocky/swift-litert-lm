@@ -46,6 +46,19 @@ final class LiteRTAudioTests: XCTestCase {
     XCTAssertNil(try cutter.next())
   }
 
+  func testTheEndOfAFileIsNotCutShort() throws {
+    var input = [Float](repeating: 1, count: WindowReader.limit + 8_000)
+    for i in (WindowReader.limit - 9_000)..<WindowReader.limit { input[i] = 0 }
+    for i in (WindowReader.limit - 50_000)..<(WindowReader.limit - 45_200) { input[i] = 0.1 }
+    var chunks = [input].makeIterator()
+    var cutter = WindowReader { chunks.next() }
+    let first = try XCTUnwrap(cutter.next()), last = try XCTUnwrap(cutter.next())
+    XCTAssertEqual(first.samples.count, WindowReader.limit - 47_600)
+    XCTAssertEqual([first, last].map(\.position.isLast), [false, true])
+    XCTAssertEqual(first.samples + last.samples, input)
+    XCTAssertNil(try cutter.next())
+  }
+
   func testBucketBoundaries() {
     let phonon = AudioModel.phonon2_5English.buckets
     XCTAssertEqual(phonon.map(\.capacity), [80_640, 120_320, 160_000, 240_640, 320_000, 400_640, 480_000])

@@ -33,9 +33,11 @@ let package = Package(
     // The vendored official wrapper, exposed for power users who want the raw
     // LiteRT-LM `Engine` / `Conversation` API.
     .library(name: "LiteRTLM", targets: ["LiteRTLM"]),
+    .library(name: "LiteRTGraph", targets: ["LiteRTGraph"]),
     // Speech to text with LiteRT.
     .library(name: "LiteRTAudio", targets: ["LiteRTAudio"]),
     .executable(name: "litert-chat", targets: ["litert-chat"]),
+    .executable(name: "litert-app", targets: ["litert-app"]),
   ],
   targets: [
     // ── Native runtime (prebuilt, from the official LiteRT-LM releases) ──────
@@ -71,16 +73,20 @@ let package = Package(
       dependencies: ["LiteRTLM"],
       path: "Sources/LiteRTFoundation"
     ),
-    // ── Speech: a small C bridge to the LiteRT API inside the runtime binary, and the pipeline on top ──
+    // The runtime binary also exports the LiteRT graph API.
     .target(
-      name: "LiteRTGraph",
+      name: "CLiteRTGraph",
       dependencies: [
         .target(name: "CLiteRTLM", condition: .when(platforms: [.iOS])),
         .target(name: "CLiteRTLM_mac", condition: .when(platforms: [.macOS])),
       ],
       cSettings: [.headerSearchPath("private")]
     ),
-    .target(name: "LiteRTAudio", dependencies: ["LiteRTFoundation", "LiteRTGraph"]),
+    .target(name: "LiteRTGraph", dependencies: ["CLiteRTGraph", "LiteRTFoundation", "LiteRTLM"]),
+    .testTarget(name: "LiteRTGraphTests", dependencies: ["LiteRTGraph", "LiteRTLM"]),
+    .executableTarget(name: "litert-app", dependencies: ["LiteRTFoundation", "LiteRTGraph"]),
+    .testTarget(name: "AppTests", dependencies: ["litert-app"]),
+    .target(name: "LiteRTAudio", dependencies: ["LiteRTFoundation", "LiteRTGraph", "LiteRTLM"]),
     .testTarget(name: "LiteRTFoundationTests", dependencies: ["LiteRTFoundation"]),
     .testTarget(
       name: "LiteRTAudioTests",

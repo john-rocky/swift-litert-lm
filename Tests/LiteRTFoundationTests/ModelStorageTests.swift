@@ -259,6 +259,56 @@ final class ModelStorageTests: XCTestCase {
     XCTAssertEqual(try storage.models().map(\.cacheBytes), [3])
   }
 
+  func testGraphPartialRequiresItsOwnResumeRecord() throws {
+    let file = try write(models, "owner/repo/sub/model.tflite.partial", 7)
+    let bits = file.deletingPathExtension().appendingPathExtension("dl-bits")
+    let attrs = try fm.attributesOfItem(atPath: file.path)
+    let inode = try XCTUnwrap(attrs[.systemFileNumber] as? NSNumber)
+    let record = try JSONSerialization.data(withJSONObject: [
+      "inode": inode, "source": ["address": "fixture", "size": 12], "done": [0]
+    ])
+    XCTAssertTrue(try storage.models().isEmpty)
+    try record.write(to: bits)
+    let other = try write(models, "owner/repo/sub/other.tflite.partial", 7)
+    let stale = other.deletingPathExtension().appendingPathExtension("dl-bits")
+    try record.write(to: stale)
+    let final = try write(models, "owner/repo/sub/model.tflite", 5)
+    let entry = try XCTUnwrap(storage.models().first)
+    XCTAssertEqual(entry.name, "owner/repo")
+    XCTAssertEqual(entry.modelBytes, 7)
+    XCTAssertTrue(entry.isPartial)
+    try storage.delete(entry)
+    XCTAssertTrue(try storage.models().isEmpty)
+    for url in [file, bits] { XCTAssertFalse(fm.fileExists(atPath: url.path)) }
+    for url in [other, stale, final] { XCTAssertTrue(fm.fileExists(atPath: url.path)) }
+  }
+
+  func testGraphPartialProtectionAndReplacement() throws {
+    let file = try write(models, "owner/repo/m.tflite.partial", 0)
+    let destination = file.deletingPathExtension()
+    let bits = destination.appendingPathExtension("dl-bits")
+    let inode = try XCTUnwrap(fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber)
+    let source: [String: Any] = ["address": "fixture", "size": 16_777_217, "etag": "\"v1\""]
+    for done in [[], [1, 0], [0, 2], [0, 0]] {
+      let data = try JSONSerialization.data(withJSONObject: ["inode": inode, "source": source, "done": done])
+      try data.write(to: bits)
+      if done != [0, 0] { XCTAssertTrue(try storage.models().isEmpty) }
+    }
+    let note = try download("owner/repo/other.tflite", 4)
+    let entry = try XCTUnwrap(storage.models().first)
+    XCTAssertTrue(entry.isPartial)
+    XCTAssertEqual(entry.modelBytes, 4 + note)
+    let protected = ModelStorage(modelsDirectory: models, cachesDirectory: caches, protectedModelURLs: [destination])
+    XCTAssertTrue(try protected.models().isEmpty)
+    XCTAssertThrowsError(try protected.delete(entry))
+    try Data([1]).write(to: file, options: .atomic)
+    XCTAssertThrowsError(try storage.delete(entry))
+    let current = try XCTUnwrap(storage.models().first)
+    XCTAssertFalse(current.isPartial)
+    try storage.delete(current)
+    for url in [bits, file] { XCTAssertTrue(fm.fileExists(atPath: url.path)) }
+  }
+
   func testUnverifiedNeighborsStayOutsideRepositoryEntry() throws {
     let note = try download("a/b/data/m.tflite", 3)
     try download("a/b/replaced.tflite", 4)

@@ -175,7 +175,8 @@ public struct ModelStorage: Sendable {
   private func contents(of directory: URL) throws -> [URL] {
     do {
       guard try File(directory).type == .typeDirectory else { throw POSIXError(.ENOTDIR) }
-      return try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+      // The URL form answers with /private/var for a folder in /var, and no path would match its own folder.
+      return try fm.contentsOfDirectory(atPath: directory.path).map { directory.appendingPathComponent($0) }
     } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile { return [] }
   }
 
@@ -212,7 +213,7 @@ public struct ModelStorage: Sendable {
       }
       for repo in parts where repo.type == .typeDirectory {
         let files = try downloads(in: repo.url)
-        guard files.contains(where: { $0.url.pathExtension == "tflite" }) else { continue }
+        guard files.contains(where: { $0.name.hasSuffix(".tflite") }) else { continue }
         result.append(Group(name: name + "/" + repo.url.lastPathComponent, url: repo.url, files: files))
       }
     }
@@ -224,7 +225,11 @@ public struct ModelStorage: Sendable {
     guard !protectedModelURLs.isEmpty else { return groups }
     let paths = Set(protectedModelURLs.map { $0.resolvingSymlinksInPath().path })
     func protected(_ url: URL) -> Bool { paths.contains(url.resolvingSymlinksInPath().path) }
-    return groups.filter { !protected($0.url) && !$0.files.contains { protected($0.url) } }
+    return groups.filter { group in
+      !protected(group.url) && !group.files.contains {
+        protected($0.url) || ($0.unfinished && protected($0.url.deletingPathExtension()))
+      }
+    }
   }
 
   private func downloads(in folder: URL) throws -> [File] {
@@ -234,7 +239,11 @@ public struct ModelStorage: Sendable {
     let names = Set(notes.compactMap { note in
       ModelDownloader.recordedSize(of: note.url.deletingPathExtension()) == nil ? nil : note.name
     })
-    var files = regular.filter { !$0.unfinished && names.contains($0.name) }
+    let partials = Set(regular.filter {
+      $0.url.pathExtension == "dl-bits" && $0.name.hasSuffix(".tflite")
+        && ModelDownloader.trackedPartial($0.url.deletingPathExtension())
+    }.map(\.name))
+    var files = regular.filter { ($0.unfinished ? partials : names).contains($0.name) }
     for subfolder in items where subfolder.type == .typeDirectory {
       files += try downloads(in: subfolder.url)
     }
