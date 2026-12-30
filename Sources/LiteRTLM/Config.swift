@@ -98,6 +98,12 @@ public struct EngineConfig: Hashable, Sendable {
   /// When `nil`, use the runtime default.
   public let maxNumImages: Int?
 
+  package static func checkMaxTokens(_ count: Int?) throws {
+    if let count, count <= 0 || Int32(exactly: count) == nil {
+      throw LiteRTLMError.config(.invalidMaxNumTokens)
+    }
+  }
+
   /// - Parameters:
   ///   - modelPath: The file path to the LiteRT-LM model.
   ///   - backend: The backend to use for the engine. Defaults to `nil`, which lets the engine
@@ -121,7 +127,7 @@ public struct EngineConfig: Hashable, Sendable {
   ///     engine's conversations. If `nil`, uses the runtime defaults (mode `.off`).
   ///   - maxNumImages: The legacy vision slot count, or `nil` for the runtime default. Pass a
   ///     non-negative count that fits in a C `int`.
-  /// - Throws: `LiteRTLMError` if `maxNumTokens` is less than or equal to 0 or `maxNumImages`
+  /// - Throws: `LiteRTLMError` if `maxNumTokens` is outside 1...Int32.max or `maxNumImages`
   ///   is negative.
   public init(
     modelPath: String, backend: Backend? = nil, visionBackend: Backend? = nil,
@@ -134,9 +140,7 @@ public struct EngineConfig: Hashable, Sendable {
     speculativeDecodingConfig: SpeculativeDecodingConfig? = nil,
     maxNumImages: Int? = nil
   ) throws {
-    if let maxNumTokens, maxNumTokens <= 0 {
-      throw LiteRTLMError.config(.invalidMaxNumTokens)
-    }
+    try Self.checkMaxTokens(maxNumTokens)
     if let maxNumImages, maxNumImages < 0 {
       throw LiteRTLMError.config(.invalidMaxNumImages(count: maxNumImages))
     }

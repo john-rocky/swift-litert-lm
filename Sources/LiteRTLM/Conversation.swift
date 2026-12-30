@@ -1019,8 +1019,12 @@ private func streamCallback(
   let context = Unmanaged<Conversation.StreamContext>.fromOpaque(userData).takeUnretainedValue()
 
   var isFinal = false
+  var runsTools = false
   defer {
-    if isFinal { context.nativeHandle.endStream() }
+    if isFinal {
+      context.nativeHandle.endStream()
+      if !runsTools { endStream(context, userData, throwing: context.chunkError) }
+    }
   }
   let errorMessage: UnsafePointer<CChar>?
   let responseJson: UnsafePointer<CChar>?
@@ -1031,10 +1035,8 @@ private func streamCallback(
     isFinal = try LiteRTLMError.get(false, "litert_lm_stream_chunk_is_final", makeError) {
       litert_lm_stream_chunk_is_final(chunk, $0)
     }
-    if let error = context.chunkError {
-      if isFinal { endStream(context, userData, throwing: error) }
-      return
-    }
+    // The producer owns this context until its terminal callback, even after a bad chunk.
+    guard context.chunkError == nil else { return }
     // A chunk without an error or text yields a nil result.
     errorMessage = try LiteRTLMError.get(nil, "litert_lm_stream_chunk_get_error", makeError) {
       litert_lm_stream_chunk_get_error(chunk, $0)
@@ -1052,19 +1054,13 @@ private func streamCallback(
       ) { litert_lm_stream_chunk_get_executor_stats_json(chunk, $0) }
     }
   } catch {
-    if isFinal {
-      endStream(context, userData, throwing: error)
-    } else {
-      context.chunkError = error
-      context.continuation.finish(throwing: error)
-    }
+    context.chunkError = context.chunkError ?? error
     return
   }
 
   if let errorMessage = errorMessage {
     let errorString = String(cString: errorMessage)
-    let error = LiteRTLMError.conversation(.invalidResponse(errorString))
-    endStream(context, userData, throwing: error)
+    context.chunkError = LiteRTLMError.conversation(.invalidResponse(errorString))
     return
   }
 
@@ -1087,9 +1083,7 @@ private func streamCallback(
       }
     } catch {
       logger.error("Failed to parse response JSON: \(error.localizedDescription)")
-      // The native producer still owns this context until its terminal callback.
       context.chunkError = error
-      context.continuation.finish(throwing: error)
       return
     }
   }
@@ -1104,7 +1098,6 @@ private func streamCallback(
         if !toolCalls.isEmpty {
           context.continuation.yield(Message(contents: [], role: .model, toolCalls: toolCalls))
         }
-        endStream(context, userData)
         return
       }
       if context.toolCallCount >= recurringToolCallLimit {
@@ -1112,10 +1105,11 @@ private func streamCallback(
           ? cancelledStreamError
           : LiteRTLMError.conversation(
             .recurringToolCallLimitExceeded(limit: recurringToolCallLimit))
-        endStream(context, userData, throwing: error)
+        context.chunkError = error
         return
       }
 
+      runsTools = true
       context.toolCallCount += 1
       let toolCalls = context.pendingToolCalls
       context.pendingToolCalls = []
@@ -1168,7 +1162,6 @@ private func streamCallback(
         context.continuation.yield(
           Message(finishReason: String(cString: finishReason), executorStats: executorStats))
       }
-      endStream(context, userData)
     }
   }
 }

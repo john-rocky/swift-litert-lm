@@ -33,6 +33,8 @@ let package = Package(
     // The vendored official wrapper, exposed for power users who want the raw
     // LiteRT-LM `Engine` / `Conversation` API.
     .library(name: "LiteRTLM", targets: ["LiteRTLM"]),
+    // Speech to text with LiteRT.
+    .library(name: "LiteRTAudio", targets: ["LiteRTAudio"]),
     .executable(name: "litert-chat", targets: ["litert-chat"]),
   ],
   targets: [
@@ -68,6 +70,22 @@ let package = Package(
       name: "LiteRTFoundation",
       dependencies: ["LiteRTLM"],
       path: "Sources/LiteRTFoundation"
+    ),
+    // ── Speech: a small C bridge to the LiteRT API inside the runtime binary, and the pipeline on top ──
+    .target(
+      name: "LiteRTGraph",
+      dependencies: [
+        .target(name: "CLiteRTLM", condition: .when(platforms: [.iOS])),
+        .target(name: "CLiteRTLM_mac", condition: .when(platforms: [.macOS])),
+      ],
+      cSettings: [.headerSearchPath("private")]
+    ),
+    .target(name: "LiteRTAudio", dependencies: ["LiteRTFoundation", "LiteRTGraph"]),
+    .testTarget(name: "LiteRTFoundationTests", dependencies: ["LiteRTFoundation"]),
+    .testTarget(
+      name: "LiteRTAudioTests",
+      dependencies: ["LiteRTAudio"],
+      resources: [.copy("Fixtures")]
     ),
     .executableTarget(
       name: "litert-chat",

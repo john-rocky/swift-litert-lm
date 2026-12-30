@@ -1,0 +1,145 @@
+{
+  "version": "1.0",
+  "truncation": null,
+  "padding": null,
+  "added_tokens": [
+    {"id": 0, "content": "<unk>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true},
+    {"id": 1, "content": "<|nospeech|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 2, "content": "<pad>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true},
+    {"id": 3, "content": "<|endoftext|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 4, "content": "<|startoftranscript|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 5, "content": "<|pnc|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 9, "content": "<|noitn|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 10, "content": "<|timestamp|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 11, "content": "<|notimestamp|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 12, "content": "<|diarize|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 13, "content": "<|nodiarize|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 40, "content": "<|eu|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 41, "content": "<|be|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 42, "content": "<|bn|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 43, "content": "<|bi|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 44, "content": "<|bs|>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false},
+    {"id": 8192, "content": "<blank>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}
+  ],
+  "normalizer": {
+    "type": "Sequence",
+    "normalizers": [
+      {
+        "type": "Strip",
+        "strip_left": false,
+        "strip_right": true
+      },
+      {
+        "type": "Replace",
+        "pattern": {
+          "Regex": " {2,}"
+        },
+        "content": "▁"
+      }
+    ]
+  },
+  "pre_tokenizer": {
+    "type": "Metaspace",
+    "replacement": "▁",
+    "prepend_scheme": "always",
+    "split": true
+  },
+  "post_processor": {
+    "type": "TemplateProcessing",
+    "single": [
+      {
+        "Sequence": {
+          "id": "A",
+          "type_id": 0
+        }
+      }
+    ],
+    "pair": [
+      {
+        "Sequence": {
+          "id": "A",
+          "type_id": 0
+        }
+      },
+      {
+        "Sequence": {
+          "id": "B",
+          "type_id": 1
+        }
+      }
+    ],
+    "special_tokens": {}
+  },
+  "decoder": {
+    "type": "Metaspace",
+    "replacement": "▁",
+    "prepend_scheme": "always",
+    "split": true
+  },
+  "model": {
+    "type": "BPE",
+    "dropout": null,
+    "unk_token": "<unk>",
+    "continuing_subword_prefix": null,
+    "end_of_word_suffix": null,
+    "fuse_unk": true,
+    "byte_fallback": true,
+    "ignore_merges": false,
+    "vocab": {
+      "<unk>": 0,
+      "<|nospeech|>": 1,
+      "<pad>": 2,
+      "<|endoftext|>": 3,
+      "<|startoftranscript|>": 4,
+      "<|pnc|>": 5,
+      "<|noitn|>": 9,
+      "<|timestamp|>": 10,
+      "<|notimestamp|>": 11,
+      "<|diarize|>": 12,
+      "<|nodiarize|>": 13,
+      "<|eu|>": 40,
+      "<|be|>": 41,
+      "<|bn|>": 42,
+      "<|bi|>": 43,
+      "<|bs|>": 44,
+      "▁не": 504,
+      "▁ž": 505,
+      "▁the": 506,
+      "ve": 507,
+      "▁is": 508,
+      "āt": 1495,
+      "por": 1496,
+      "▁bud": 1497,
+      "▁wy": 1498,
+      "ба": 1499,
+      "▁zv": 2567,
+      "вя": 2568,
+      "get": 2569,
+      "▁Viņ": 2570,
+      "osi": 2571,
+      "▁mida": 2942,
+      "▁bas": 2943,
+      "▁über": 2944,
+      "▁Mas": 2945,
+      "▁ed": 2946,
+      "▁програ": 7861,
+      "▁telefon": 7862,
+      "▁": 7863,
+      "e": 7864,
+      "a": 7865,
+      "m": 7875,
+      "k": 7876,
+      ",": 7877,
+      "p": 7878,
+      "v": 7879,
+      "Ń": 8190,
+      "Œ": 8191
+    },
+    "merges": [
+      [
+        "v",
+        "e"
+      ]
+    ]
+  }
+}

@@ -470,7 +470,7 @@ public enum LiteRTLMError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
       switch self {
       case .invalidMaxNumTokens:
-        return "maxNumTokens must be positive or nil (use the default from model or engine)."
+        return "maxNumTokens (maxTokens) must be between 1 and \(Int32.max), or nil for the default."
       case .invalidMaxNumImages:
         return "maxNumImages must be non-negative or nil (use the default from model or engine)."
       case .invalidMaxOutputTokens:

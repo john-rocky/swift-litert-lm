@@ -1,43 +1,14 @@
-// swift-litert-lm — in-app model downloader (single `.litertlm` file)
-//
-// A LiteRT-LM model is one large `.litertlm` file (~2.5 GB for Gemma 4 E2B), so
-// this is a focused single-file downloader built around RANGE-CHUNKED
-// PARALLELISM with CROSS-LAUNCH RESUME. The mechanics — and the comments that
-// explain *why* each one exists — are ported from a device-tested Hugging Face
-// downloader; they encode hard-won iPhone lessons:
-//
-//   • A POOL of independent URLSessions (one HTTP/2 connection each). A single
-//     URLSession multiplexes ALL its tasks onto ONE HTTP/2 connection per host
-//     (one congestion/flow window ≈ one stream; `httpMaximumConnectionsPerHost`
-//     is ignored under H2), so fanning N chunks over one session caps at ~1
-//     stream and collapses (-1005) when overloaded. Each fan-out slot gets its
-//     OWN session so aggregate throughput scales with N.
-//   • `waitsForConnectivity = false`. On iOS a dead CDN connection drops with
-//     -1005 "network connection lost"; with waitsForConnectivity=true the retry
-//     then blocks forever "waiting for connectivity" (the request timeout does
-//     not run while waiting) → the download hangs silently at 0 bytes.
-//   • A per-chunk WALL-CLOCK deadline. `timeoutIntervalForRequest` is only an
-//     idle timer that resets on every received byte, so a connection that
-//     degrades to a crawl (HF's shared HTTP/2 connection sometimes does this)
-//     never trips it and the download wedges. The deadline races the transfer
-//     against a hard timeout and re-rolls the HF resolve onto a fresh CDN.
-//   • A resume bitmap (one byte per chunk) written AFTER the data is flushed, so
-//     bit==1 ⟹ bytes present. A quit/crash costs at most the one in-flight
-//     chunk, never the whole file.
-//   • A single-flight guard so two overlapping downloads of the same file don't
-//     fight over the same byte ranges and knock each other out with -1005.
-
 import Foundation
+import LiteRTLM
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
 
-/// Downloads a single `.litertlm` model file with chunked parallelism, retries,
-/// and cross-launch resume. Safe to call repeatedly: an already-complete file is
-/// a no-op, and an interrupted one resumes from where it stopped.
+/// Downloads a model, resuming ranges only when the server identifies the exact bytes.
 public actor ModelDownloader {
-
-  /// Download progress snapshot.
   public struct Progress: Sendable {
     public let completedBytes: Int64
     public let totalBytes: Int64
@@ -45,253 +16,440 @@ public actor ModelDownloader {
   }
 
   public static let shared = ModelDownloader()
-  public init() {}
-
-  // Size of the session pool = number of independent TCP connections at once.
-  private static let maxConnections = 8
-  // Files larger than this are split into byte-range chunks of this size. 16 MiB
-  // keeps peak RAM (chunkSize × maxConnections ≈ 128 MB) modest while making the
-  // progress bar advance smoothly.
   private static let chunkSize: Int64 = 16 * 1024 * 1024
-  private static let maxChunkRetries = 6
-  private static let chunkDeadlineSeconds: UInt64 = 30
-  private static let redirector = RangePreservingRedirector()
+  private static let maxConnections = 8
+  private typealias Waiter = (id: UUID, continuation: CheckedContinuation<Void, Error>)
+  private var waiters: [String: [Waiter]] = [:]
 
-  // Single-flight: destinations currently being downloaded.
-  private var activeDestinations: Set<String> = []
+  typealias Writer = @Sendable (FileHandle, Data) throws -> Void
+  private typealias Options = (interval: TimeInterval, minimum: Int64, write: Writer)
+  private let options: Options
+  public init() { self.init(write: nil) }
+  init(stallInterval: TimeInterval = 20, minimumBytes: Int64 = 128 * 1024, write: Writer? = nil) {
+    options = (stallInterval, minimumBytes, write ?? { try $0.write(contentsOf: $1) })
+  }
 
-  /// Download `url` into `destination` (a file path). Resumes if a prior attempt
-  /// left a partial. `expectedBytes`, the exact size of the file, is used if the
-  /// server doesn't report a length.
-  ///
-  /// - Throws: on network failure after retries, HTTP errors, disk errors, or
-  ///   when the file on the server changes during the download.
+  func exclusive(_ destination: String, _ body: @Sendable () async throws -> Void) async throws {
+    let path = destination.folding(options: .caseInsensitive, locale: nil)
+    try Task.checkCancellation()
+    if waiters[path] == nil {
+      waiters[path] = []
+    } else {
+      let id = UUID()
+      try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { waiters[path]!.append((id, $0)) }
+      } onCancel: {
+        Task { await self.cancelWaiter(id, path) }
+      }
+    }
+    defer {
+      if waiters[path]!.isEmpty { waiters[path] = nil }
+      else { waiters[path]!.removeFirst().continuation.resume() }
+    }
+    try Task.checkCancellation()
+    try await body()
+  }
+
+  private func cancelWaiter(_ id: UUID, _ path: String) {
+    guard let index = waiters[path]?.firstIndex(where: { $0.id == id }) else { return }
+    waiters[path]!.remove(at: index).continuation.resume(throwing: CancellationError())
+  }
+
+  /// A completed model is reused without checking for replacements at the same URL.
+  /// Use ModelStorage.delete or a different revision to fetch a replacement.
   public func download(
-    from url: URL,
-    to destination: URL,
-    expectedBytes: Int64? = nil,
+    from url: URL, to destination: URL, expectedBytes: Int64? = nil,
     onProgress: (@Sendable (Progress) -> Void)? = nil
   ) async throws {
+    let use = ModelUse()
+    defer { withExtendedLifetime(use) {} }
+    let path = destination.standardizedFileURL.resolvingSymlinksInPath().path
+    do {
+      try await Self.shared.exclusive(path) { [options] in
+        #if canImport(UIKit)
+        let assertion = await BackgroundAssertion()
+        defer { Task { @MainActor in assertion.end() } }
+        #endif
+        try await Self.transfer(url, destination, expectedBytes, options, onProgress)
+      }
+    } catch {
+      let ns = error as NSError
+      if (ns.domain == NSCocoaErrorDomain && ns.code == CocoaError.fileWriteOutOfSpace.rawValue)
+        || (ns.domain == NSPOSIXErrorDomain && ns.code == ENOSPC) {
+        throw Self.err("There is not enough disk space. Free some space and try the download again.")
+      }
+      throw error
+    }
+  }
+
+  private struct Source: Codable, Equatable, Sendable {
+    let address: String
+    let size: Int64
+    let etag: String?
+
+    var strong: Bool {
+      guard let etag, etag.first == "\"", etag.last == "\"", etag.count >= 2 else { return false }
+      return !etag.dropFirst().dropLast().contains("\"")
+    }
+  }
+
+  // Bind the note to the inode so a kill between the two renames cannot mislabel the old model.
+  private struct Record: Codable {
+    let source: Source
+    let inode: UInt64
+    var done: [UInt8]
+
+    static func read(_ url: URL) -> Record? {
+      guard let size = file(url)?.size, size < 1_048_576,
+        let data = try? Data(contentsOf: url) else { return nil }
+      return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func save(_ url: URL) throws {
+      try JSONEncoder().encode(self).write(to: url, options: .atomic)
+      excludeFromBackup(url)
+    }
+  }
+
+  private static func file(_ url: URL) -> (size: Int64, inode: UInt64)? {
+    guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+      a[.type] as? FileAttributeType == .typeRegular, let size = a[.size] as? NSNumber,
+      let id = a[.systemFileNumber] as? NSNumber else { return nil }
+    return (size.int64Value, id.uint64Value)
+  }
+
+  // A completed note can still identify a file that has since been truncated.
+  static func recordedSize(of url: URL) -> Int64? {
+    guard let local = file(url), let note = Record.read(url.appendingPathExtension("dl-info")),
+      note.done.isEmpty, note.inode == local.inode, note.source.size > 0 else { return nil }
+    return note.source.size
+  }
+
+  private static func recorded(_ url: URL, at destination: URL) -> Bool {
+    guard let saved = Record.read(destination.appendingPathExtension("dl-info")), saved.done.isEmpty,
+          saved.source.address == url.absoluteString, let local = file(destination) else { return false }
+    return saved.inode == local.inode && saved.source.size == local.size
+  }
+
+  private static func transfer(
+    _ url: URL, _ destination: URL, _ expected: Int64?, _ options: Options,
+    _ progress: (@Sendable (Progress) -> Void)?
+  ) async throws {
     let fm = FileManager.default
+    let note = destination.appendingPathExtension("dl-info")
+    let address = url.absoluteString
+    if recorded(url, at: destination) { return }
 
-    // Already placed atomically by a prior run → done.
-    if fm.fileExists(atPath: destination.path) { return }
-
-    // Single-flight on this destination.
-    let key = destination.standardizedFileURL.path
-    if activeDestinations.contains(key) {
-      throw Self.err("a download to \(destination.lastPathComponent) is already in progress")
+    // Versions before 0.7 left no note, but only ever placed complete files. Keep those, also without a network.
+    let legacy = fm.fileExists(atPath: note.path) ? nil : file(destination)
+    if let legacy, legacy.size > 0, expected == legacy.size {
+      let source = Source(address: address, size: legacy.size, etag: nil)
+      return try Record(source: source, inode: legacy.inode, done: []).save(note)
     }
-    activeDestinations.insert(key)
-    defer { activeDestinations.remove(key) }
-
-    try fm.createDirectory(
-      at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-    // Resolve the authoritative size: server first, then caller hint.
-    let remote = try await Self.resolve(url)
-    let totalBytes = try remote.size ?? expectedBytes
-      ?? { throw Self.err("could not determine size of \(url.lastPathComponent)") }()
-
+    let probe = (legacy?.size ?? 0) > 0
+    let http: HTTPURLResponse
+    do { http = try await request(url, options, probe: probe) }
+    catch where probe && !Task.isCancelled { return }
+    guard let size = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init) ?? expected,
+      size > 0 else { throw err("The server did not give a valid size for this file.") }
+    let source = Source(address: address, size: size, etag: http.value(forHTTPHeaderField: "ETag"))
+    if probe, let legacy, legacy.size == size {
+      return try Record(source: source, inode: legacy.inode, done: []).save(note)
+    }
+    let directory = destination.deletingLastPathComponent()
+    try fm.createDirectory(at: directory, withIntermediateDirectories: true)
     let staging = destination.appendingPathExtension("partial")
-    let bitsURL = destination.appendingPathExtension("dl-bits")
-
-    let bg = BackgroundAssertion(name: "litertlm-download")
-    defer { bg.end() }
-
-    let cfg = URLSessionConfiguration.default
-    cfg.httpMaximumConnectionsPerHost = 1
-    cfg.waitsForConnectivity = false
-    cfg.timeoutIntervalForRequest = 25
-    cfg.timeoutIntervalForResource = 7 * 24 * 60 * 60
-    let pool = (0..<max(1, Self.maxConnections)).map { _ in URLSession(configuration: cfg) }
-    defer { pool.forEach { $0.invalidateAndCancel() } }
-
-    // Plan chunks, resuming any already-written ones from the bitmap. The size and
-    // ETag behind it say which version of the file the chunks came from: when the
-    // server has another version, the download starts over.
-    let geo = Self.chunkGeometry(totalBytes)
-    let version = Data("\(totalBytes) \(remote.etag ?? "")".utf8)
-    var done = [UInt8](repeating: 0, count: geo.count)
-    if let saved = try? Data(contentsOf: bitsURL), saved.count == geo.count + version.count,
-      saved.suffix(version.count) == version, fm.fileExists(atPath: staging.path) {
-      done = [UInt8](saved.prefix(geo.count))
+    let bits = destination.appendingPathExtension("dl-bits")
+    let ranged = source.strong && size > chunkSize
+    let count = ranged ? Int((size - 1) / chunkSize + 1) : 1
+    let volume = ModelStorage(modelsDirectory: directory)
+    var state: Record
+    if ranged, let old = Record.read(bits), old.source == source, old.done.count == count,
+      let partial = file(staging), partial.inode == old.inode, partial.size <= size,
+      old.done.indices.allSatisfy({ i in
+        old.done[i] == 0 || (old.done[i] == 1 && min(Int64(i + 1) * chunkSize, size) <= partial.size)
+      }) {
+      state = old
     } else {
-      if fm.fileExists(atPath: bitsURL.path) { try fm.removeItem(at: bitsURL) }
-      guard fm.createFile(atPath: staging.path, contents: nil) else {
-        throw Self.err("could not write \(staging.path)")
-      }
-      try (Data(count: geo.count) + version).write(to: bitsURL)
+      if fm.fileExists(atPath: bits.path) { try fm.removeItem(at: bits) }
+      try Data().write(to: staging, options: .atomic)
+      guard let partial = file(staging) else { throw err("Could not create the model file.") }
+      state = Record(source: source, inode: partial.inode, done: Array(repeating: 0, count: count))
+      excludeFromBackup(staging)
     }
-    Self.excludeFromBackup(staging)
 
-    var completed: Int64 = 0
     var pending: [Segment] = []
-    for (i, g) in geo.enumerated() {
-      if done[i] != 0 {
-        completed += g.length
-      } else {
-        pending.append(
-          Segment(url: url, dest: staging, offset: g.offset, length: g.length, total: totalBytes,
-            etag: remote.etag, ranged: g.ranged, chunkIndex: i, bits: bitsURL))
+    var remaining: Int64 = 0
+    for i in state.done.indices where state.done[i] == 0 {
+      let offset = Int64(i) * chunkSize
+      let length = ranged ? min(chunkSize, size - offset) : size
+      pending.append(Segment(source: source, index: i, offset: offset, end: offset + length))
+      remaining += length
+    }
+    let required = additionalSpace(for: staging, size: size, remaining: remaining)
+    try checkSpace(required: required, available: volume.freeSpace(), for: destination)
+    let meter = Meter(size: size, completed: size - remaining, report: progress)
+
+    // Separate sessions keep the parallel ranges off a single HTTP/2 connection.
+    try await withThrowingTaskGroup(of: Segment.self) { group in
+      var iterator = pending.makeIterator()
+      for _ in 0..<min(maxConnections, pending.count) {
+        let part = iterator.next()!
+        group.addTask { try await part.fetch(url, staging, options, meter) }
+      }
+      while let part = try await group.next() {
+        try Task.checkCancellation()
+        if ranged {
+          state.done[part.index] = 1
+          try state.save(bits)
+        }
+        meter.update(part.index, through: part.end, saved: true)
+        if let next = iterator.next() {
+          group.addTask { try await next.fetch(url, staging, options, meter) }
+        }
       }
     }
-    onProgress?(Progress(completedBytes: completed, totalBytes: totalBytes))
 
-    // Bounded fan-out: keep `maxConnections` chunks in flight, refilling as each
-    // lands. Each slot is pinned to its own pool session (= its own connection);
-    // a finished task returns its slot (to reuse the session) and the chunk's
-    // length (to advance progress).
-    if !pending.isEmpty {
-      try await withThrowingTaskGroup(of: (slot: Int, length: Int64).self) { group in
-        var iterator = pending.makeIterator()
-        var inFlight = 0
-        var slot = 0
-        for _ in 0..<pool.count {
-          guard let seg = iterator.next() else { break }
-          let s = slot; slot += 1
-          let sess = pool[s]
-          group.addTask { try await Self.fetchChunk(seg, via: sess); return (s, seg.length) }
-          inFlight += 1
+    try Task.checkCancellation()
+    guard let final = file(staging), final.size == size, final.inode == state.inode else {
+      throw err("The downloaded file is incomplete. Please try again.")
+    }
+    state.done = []
+    try state.save(note)
+    guard rename(staging.path, destination.path) == 0 else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    try? fm.removeItem(at: bits)
+    excludeFromBackup(destination)
+  }
+
+  static func additionalSpace(for staging: URL, size: Int64, remaining: Int64) -> Int64 {
+    // A later range can extend the file past sparse holes.
+    var info = stat()
+    guard stat(staging.path, &info) == 0 else { return remaining }
+    return min(remaining, max(0, size - Int64(info.st_blocks) * 512))
+  }
+
+  static func checkSpace(required: Int64, available: Int64, for file: URL) throws {
+    guard required > available else { return }
+    let missing = required - available
+    let amount = ByteCountFormatter.string(fromByteCount: missing, countStyle: .file)
+    throw err("Not enough disk space for \(file.lastPathComponent). Free \(amount) (\(missing) bytes) more to download it.")
+  }
+
+  static func reusableBytes(received: Int64, length: Int64, strong: Bool) -> Int64 {
+    strong && received < length ? received : 0
+  }
+
+  private static func request(
+    _ url: URL, _ options: Options, probe: Bool = false, part: Segment? = nil,
+    handle: FileHandle? = nil, meter: Meter? = nil
+  ) async throws -> HTTPURLResponse {
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+    req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    if part == nil { req.httpMethod = "HEAD" }
+    if let part, part.source.strong { req.setValue(part.source.etag, forHTTPHeaderField: "If-Match") }
+    var remaining = part
+    var failures = 0
+    while true {
+      try Task.checkCancellation()
+      if let part = remaining {
+        try handle?.seek(toOffset: UInt64(part.offset))
+        if part.ranged { req.setValue("bytes=\(part.range)", forHTTPHeaderField: "Range") }
+      }
+      let stream = Stream(part: remaining, handle: handle, options: options, meter: meter)
+      do { return try await stream.run(req) }
+      catch let error as URLError {
+        try Task.checkCancellation()
+        if probe { throw error }
+        if [.cannotConnectToHost, .cannotFindHost, .badURL, .unsupportedURL].contains(error.code) {
+          throw err("Could not connect to the model server. Check the address and try again.")
         }
-        while inFlight > 0 {
-          let (freed, length) = try await group.next()!
-          inFlight -= 1
-          completed += length
-          onProgress?(Progress(completedBytes: completed, totalBytes: totalBytes))
-          if let seg = iterator.next() {
-            let sess = pool[freed]
-            group.addTask { try await Self.fetchChunk(seg, via: sess); return (freed, seg.length) }
-            inFlight += 1
+        guard [.timedOut, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed,
+          .resourceUnavailable].contains(error.code) else { throw error }
+        let advance = reusableBytes(received: stream.received, length: remaining?.length ?? 0,
+                                    strong: remaining?.source.strong == true)
+        remaining?.offset += advance
+        failures = advance > 0 ? 0 : failures + 1
+        guard failures <= 6 else { throw error }
+        try await Task.sleep(for: .milliseconds(failures * 500))
+      }
+    }
+  }
+
+  // Serialize callbacks and count each byte once, even when a whole piece restarts.
+  final class Meter: @unchecked Sendable {
+    private let lock = NSLock()
+    private let size: Int64
+    private let report: (@Sendable (Progress) -> Void)?
+    private var offsets: [Int: Int64] = [:]
+    private var completed: Int64
+    private var nextReport = ContinuousClock.now
+
+    init(size: Int64, completed: Int64, report: (@Sendable (Progress) -> Void)?) {
+      self.size = size
+      self.completed = completed
+      self.report = report
+      report?(Progress(completedBytes: completed, totalBytes: size))
+    }
+
+    func update(_ index: Int, through offset: Int64, saved: Bool = false) {
+      guard let report else { return }
+      lock.withLock {
+        let previous = offsets[index] ?? Int64(index) * chunkSize
+        guard offset > previous else { return }
+        offsets[index] = saved ? nil : offset
+        completed += offset - previous
+        if saved || .now >= nextReport {
+          nextReport = .now + .milliseconds(100)
+          report(Progress(completedBytes: completed, totalBytes: size))
+        }
+      }
+    }
+  }
+
+  private struct Segment: Sendable {
+    let source: Source
+    let index: Int
+    var offset: Int64
+    let end: Int64
+    var length: Int64 { end - offset }
+    var ranged: Bool { length != source.size }
+    var range: String { "\(offset)-\(end - 1)" }
+
+    func fetch(_ url: URL, _ staging: URL, _ options: Options, _ meter: Meter) async throws -> Self {
+      let handle = try FileHandle(forWritingTo: staging)
+      defer { try? handle.close() }
+      _ = try await request(url, options, part: self, handle: handle, meter: meter)
+      // A completion mark must never reach disk ahead of its bytes.
+      try handle.synchronize()
+      try handle.close()
+      return self
+    }
+
+    func matches(_ http: HTTPURLResponse) -> Bool {
+      if let tag = source.etag, http.value(forHTTPHeaderField: "ETag") != tag { return false }
+      if let count = http.value(forHTTPHeaderField: "Content-Length"), Int64(count) != length { return false }
+      let content = http.value(forHTTPHeaderField: "Content-Range")
+      return ranged ? content == "bytes \(range)/\(source.size)" : content == nil
+    }
+  }
+
+  // Each attempt has one serial delegate queue, including its completion callback.
+  private final class Stream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    let part: Segment?
+    let handle: FileHandle?
+    let options: Options
+    let meter: Meter?
+    var received: Int64 = 0, checked: Int64 = 0
+    var failure: Error?
+    var completion: CheckedContinuation<HTTPURLResponse, Error>?
+
+    init(part: Segment?, handle: FileHandle?, options: Options, meter: Meter?) {
+      self.meter = meter
+      self.part = part
+      self.handle = handle
+      self.options = options
+    }
+
+    func run(_ request: URLRequest) async throws -> HTTPURLResponse {
+      let cfg = URLSessionConfiguration.ephemeral
+      cfg.urlCache = nil
+      #if !canImport(FoundationNetworking)
+      cfg.waitsForConnectivity = false
+      #endif
+      let session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+      defer { session.invalidateAndCancel() }
+      let task = session.dataTask(with: request)
+      let timer = Task {
+        while part != nil {
+          try await Task.sleep(for: .seconds(options.interval))
+          session.delegateQueue.addOperation {
+            guard self.completion != nil, self.failure == nil else { return }
+            if self.received - self.checked < self.options.minimum {
+              self.failure = URLError(.timedOut)
+              task.cancel()
+            }
+            self.checked = self.received
           }
         }
       }
+      defer { timer.cancel() }
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          session.delegateQueue.addOperation {
+            guard task.state == .suspended else { return continuation.resume(throwing: CancellationError()) }
+            self.completion = continuation
+            task.resume()
+          }
+        }
+      } onCancel: { task.cancel() }
     }
 
-    // Atomic placement: the staging file is fully written → move it into place.
-    try? fm.removeItem(at: destination)
-    try fm.moveItem(at: staging, to: destination)
-    try? fm.removeItem(at: bitsURL)
-    Self.excludeFromBackup(destination)
-  }
-
-  // One byte-range of the file.
-  private struct Segment: Sendable {
-    let url: URL
-    let dest: URL
-    let offset: Int64
-    let length: Int64
-    let total: Int64
-    let etag: String?
-    let ranged: Bool
-    let chunkIndex: Int
-    let bits: URL
-  }
-
-  // The file as it is stored, not compressed on the way: sizes, ranges and ETags are about those bytes.
-  private static func request(for url: URL) -> URLRequest {
-    var req = URLRequest(url: url)
-    req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-    return req
-  }
-
-  // HEAD the resolve URL (following the HF→CDN redirect) for an authoritative
-  // Content-Length, and the ETag. Each is nil if the server doesn't report it.
-  private static func resolve(_ url: URL) async throws -> (size: Int64?, etag: String?) {
-    var req = request(for: url)
-    req.httpMethod = "HEAD"
-    let (_, resp) = try await URLSession.shared.data(for: req)
-    guard let http = resp as? HTTPURLResponse else { return (nil, nil) }
-    guard (200..<400).contains(http.statusCode) else {
-      throw err("HTTP \(http.statusCode) resolving \(url.lastPathComponent)")
+    func urlSession(
+      _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+      var req = request
+      req.httpMethod = task.originalRequest?.httpMethod
+      for header in ["Range", "If-Match", "Accept-Encoding"] {
+        req.setValue(task.originalRequest?.value(forHTTPHeaderField: header), forHTTPHeaderField: header)
+      }
+      completionHandler(req)
     }
-    let size = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init)
-    return (size == 0 ? nil : size, etag(of: http))
-  }
 
-  private static func etag(of response: HTTPURLResponse) -> String? {
-    response.value(forHTTPHeaderField: "ETag").map { $0.hasPrefix("W/") ? String($0.dropFirst(2)) : $0 }
-  }
-
-  // Whether a response holds exactly the bytes a chunk asked for, from the version of the file the download began with.
-  private static func matches(_ seg: Segment, _ response: HTTPURLResponse?, _ data: Data) -> Bool {
-    guard seg.ranged, let response else { return true }
-    let range = "bytes \(seg.offset)-\(seg.offset + seg.length - 1)/"
-    let version = Self.etag(of: response)
-    return data.count == seg.length && (seg.etag == nil || version == nil || seg.etag == version)
-      && [range + "\(seg.total)", range + "*"].contains(response.value(forHTTPHeaderField: "Content-Range"))
-  }
-
-  // Byte-range geometry for a file (or one whole-file segment if small enough).
-  private static func chunkGeometry(_ size: Int64) -> [(offset: Int64, length: Int64, ranged: Bool)] {
-    guard size > chunkSize else { return [(0, max(size, 0), false)] }
-    var out: [(Int64, Int64, Bool)] = []
-    var off: Int64 = 0
-    while off < size {
-      let len = min(chunkSize, size - off)
-      out.append((off, len, true))
-      off += len
-    }
-    return out
-  }
-
-  // Fetch one chunk, write it at its offset, then mark its bitmap bit. The data
-  // write+close happens BEFORE the bit is set so a crash can never leave bit==1
-  // over missing bytes. Retries re-fetch only this chunk.
-  private static func fetchChunk(_ seg: Segment, via session: URLSession) async throws {
-    var attempt = 0
-    while true {
-      do {
-        var req = request(for: seg.url)
-        if seg.ranged {
-          req.setValue(
-            "bytes=\(seg.offset)-\(seg.offset + seg.length - 1)", forHTTPHeaderField: "Range")
-        }
-        let (data, resp) = try await dataWithDeadline(req, via: session, seconds: chunkDeadlineSeconds)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-        guard seg.ranged ? code == 206 : code == 200 else {
-          throw err("HTTP \(code) for \(seg.url.lastPathComponent)")
-        }
-        guard matches(seg, resp as? HTTPURLResponse, data) else {
-          throw err("\(seg.url.lastPathComponent) changed on the server, or the server sent the wrong bytes. Start the download again.")
-        }
-        let fh = try FileHandle(forWritingTo: seg.dest)
-        do {
-          try fh.seek(toOffset: UInt64(seg.offset))
-          try fh.write(contentsOf: data)
-          try fh.close()
-        } catch { try? fh.close(); throw error }
-        let bh = try FileHandle(forWritingTo: seg.bits)
-        do {
-          try bh.seek(toOffset: UInt64(seg.chunkIndex))
-          try bh.write(contentsOf: Data([1]))
-          try bh.close()
-        } catch { try? bh.close(); throw error }
+    func urlSession(
+      _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+      completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+      guard let http = response as? HTTPURLResponse else {
+        failure = err("The model address did not return an HTTP response.")
+        dataTask.cancel()
+        completionHandler(.cancel)
         return
+      }
+      let code = http.statusCode
+      if [408, 429, 500, 502, 503, 504].contains(code) {
+        failure = URLError(.resourceUnavailable)
+      } else if code >= 400 {
+        failure = err("The server refused the download (HTTP \(code)). Check the address and access permissions.")
+      } else if code != (part?.ranged == true ? 206 : 200) || part?.matches(http) == false
+        || (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() != "identity" {
+        failure = err("The file changed or the server sent the wrong bytes. Please restart the download.")
+      }
+      // FoundationNetworking can wait for the body even after a .cancel disposition.
+      if failure != nil { dataTask.cancel() }
+      completionHandler(failure == nil ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+      guard failure == nil else { return }
+      guard let part, let handle, data.count <= part.length - received else {
+        failure = err("The server sent more data than requested.")
+        dataTask.cancel()
+        return
+      }
+      do {
+        try options.write(handle, data)
+        received += Int64(data.count)
+        if received < part.length { meter?.update(part.index, through: part.offset + received) }
       } catch {
-        if Task.isCancelled { throw error }
-        attempt += 1
-        if attempt > maxChunkRetries { throw error }
-        try? await Task.sleep(nanoseconds: UInt64(attempt) * 500_000_000)
+        failure = error
+        dataTask.cancel()
       }
     }
-  }
 
-  // A wall-clock deadline around one GET (redirect + body): races the transfer
-  // against a hard timeout and cancels the loser. 30 s for 16 MiB = a 0.5 MB/s
-  // floor, far below real Wi-Fi, so only genuinely stuck transfers are cut.
-  private static func dataWithDeadline(
-    _ req: URLRequest, via session: URLSession, seconds: UInt64
-  ) async throws -> (Data, URLResponse) {
-    try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
-      group.addTask { try await session.data(for: req, delegate: redirector) }
-      group.addTask {
-        try await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-        throw err("chunk stalled > \(seconds)s")
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+      let length = part?.length ?? 0
+      if let error = failure ?? error {
+        let cut = failure == nil && received > 0 && received < length && (error as? URLError)?.code == .unknown
+        completion?.resume(throwing: cut ? URLError(.networkConnectionLost) : error)
+      } else if let http = task.response as? HTTPURLResponse, received == length {
+        completion?.resume(returning: http)
+      } else {
+        completion?.resume(throwing: URLError(.networkConnectionLost))
       }
-      defer { group.cancelAll() }
-      guard let first = try await group.next() else { throw err("no chunk result") }
-      return first
+      completion = nil
     }
   }
 
@@ -307,39 +465,20 @@ public actor ModelDownloader {
   }
 }
 
-// A no-op-on-macOS wrapper around a UIKit finite-length background-task assertion,
-// so a quick app-switch mid-download doesn't drop the connection.
-private struct BackgroundAssertion {
-  #if canImport(UIKit)
-  private let id: UIBackgroundTaskIdentifier
-  init(name: String) {
-    var handle: UIBackgroundTaskIdentifier = .invalid
-    handle = UIApplication.shared.beginBackgroundTask(withName: name) {
-      if handle != .invalid { UIApplication.shared.endBackgroundTask(handle) }
-    }
-    id = handle
-  }
-  func end() { if id != .invalid { UIApplication.shared.endBackgroundTask(id) } }
-  #else
-  init(name: String) {}
-  func end() {}
-  #endif
-}
+#if canImport(UIKit)
+@MainActor private final class BackgroundAssertion {
+  private var id = UIBackgroundTaskIdentifier.invalid
 
-// Carries the `Range` header onto the redirected request. HF `resolve/...`
-// 302-redirects to the CDN; if URLSession ever dropped Range across the redirect
-// the CDN would send the full file (200) and the chunk would buffer the whole
-// file into RAM. This guarantees the redirected GET stays a 206 partial.
-private final class RangePreservingRedirector: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-    completionHandler: @escaping (URLRequest?) -> Void
-  ) {
-    var req = request
-    if let range = task.originalRequest?.value(forHTTPHeaderField: "Range") {
-      req.setValue(range, forHTTPHeaderField: "Range")
-    }
-    completionHandler(req)
+  // When the time is over, iOS suspends the app. The cut connections are opened again once it is back.
+  init() {
+    id = UIApplication.shared.beginBackgroundTask(withName: "litertlm-download") { [weak self] in self?.end() }
+  }
+
+  func end() {
+    guard id != .invalid else { return }
+    let handle = id
+    id = .invalid
+    UIApplication.shared.endBackgroundTask(handle)
   }
 }
+#endif

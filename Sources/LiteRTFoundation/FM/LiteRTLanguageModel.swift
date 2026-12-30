@@ -35,6 +35,9 @@ public struct LiteRTLanguageModel: LanguageModel {
 
   public let capabilities: LanguageModelCapabilities
   public let executorConfiguration: LiteRTExecutor.Configuration
+  // Observers belong to the caller, outside the shared engine cache.
+  fileprivate let observer: ModelObserver
+  fileprivate let expectedBytes: Int64?
 
   /// Create the backend, downloading the model on first use.
   ///
@@ -46,10 +49,14 @@ public struct LiteRTLanguageModel: LanguageModel {
   public init(
     _ model: LiteRTModel,
     storageDirectory: URL? = nil,
-    onDownloadProgress: (@Sendable (ModelDownloader.Progress) -> Void)? = nil
+    onDownloadProgress: (@Sendable (ModelDownloader.Progress) -> Void)? = nil,
+    onStage: ModelStageHandler? = nil,
+    _: Void = ()  // Swift 5 otherwise matches trailing closures backwards to onStage.
   ) async throws {
+    self.observer = ModelObserver(onStage)
+    self.expectedBytes = model.approximateBytes
     let path = try await LiteRTChat.ensureModel(
-      model, storageDirectory: storageDirectory, onProgress: onDownloadProgress)
+      model, storageDirectory: storageDirectory, onProgress: ModelLoading.progress(onDownloadProgress, onStage))
     self.executorConfiguration = LiteRTExecutor.Configuration(model: model, modelPath: path)
     // Declared capabilities: guided generation and tool calling (both
     // prompt-driven; see the executor) and vision (gates image attachments —
@@ -78,17 +85,31 @@ public struct LiteRTLanguageModel: LanguageModel {
     visionBackend: Backend = .cpu(),
     audioBackend: Backend = .cpu(),
     visualTokenBudget: Int32? = nil,
-    maxTokens: Int = 2048
+    maxTokens: Int = 2048,
+    onStage: ModelStageHandler? = nil
   ) throws {
-    guard FileManager.default.fileExists(atPath: url.path) else {
-      throw LiteRTChatError.modelFileNotFound(url)
-    }
-    self.executorConfiguration = LiteRTExecutor.Configuration(
+    try self.init(
+      file: url, modalities: modalities, visionBackend: visionBackend, audioBackend: audioBackend,
+      visualTokenBudget: visualTokenBudget, maxTokens: maxTokens,
+      observer: ModelObserver(onStage), expectedBytes: nil)
+  }
+
+  init(
+    file url: URL, modalities: Modality, visionBackend: Backend = .cpu(), audioBackend: Backend = .cpu(),
+    visualTokenBudget: Int32? = nil, maxTokens: Int, observer: ModelObserver, expectedBytes: Int64?,
+    artifactSHA256: String? = nil
+  ) throws {
+    self.observer = observer
+    self.expectedBytes = expectedBytes
+    try ModelLoading.checkFile(url, expectedBytes: expectedBytes)
+    var configuration = LiteRTExecutor.Configuration(
       modelPath: url.path,
       visionBackend: modalities.contains(.vision) ? visionBackend : nil,
       audioBackend: modalities.contains(.audio) ? audioBackend : nil,
       visualTokenBudget: visualTokenBudget,
       maxTokens: maxTokens)
+    configuration.artifactSHA256 = artifactSHA256
+    self.executorConfiguration = configuration
     var capabilities: [LanguageModelCapabilities.Capability] = [.guidedGeneration, .toolCalling]
     if modalities.contains(.vision) { capabilities.append(.vision) }
     self.capabilities = LanguageModelCapabilities(capabilities)
@@ -116,6 +137,7 @@ public final class LiteRTExecutor: LanguageModelExecutor {
   /// so a custom local model works without a catalog `LiteRTModel`.
   public struct Configuration: Hashable, Sendable {
     public let modelPath: String
+    fileprivate var artifactSHA256: String?
     let visionBackend: Backend?
     let audioBackend: Backend?
     let visualTokenBudget: Int32?
@@ -160,7 +182,7 @@ public final class LiteRTExecutor: LanguageModelExecutor {
 
   public func prewarm(model: Model, transcript: Transcript) {
     // Kick off engine creation + a tiny warmup so the first real turn is fast.
-    Task { try? await engine.prewarmed() }
+    Task { try? await engine.prewarmed(model: model) }
   }
 
   public func respond(
@@ -169,7 +191,7 @@ public final class LiteRTExecutor: LanguageModelExecutor {
     streamingInto channel: LanguageModelExecutorGenerationChannel
   ) async throws {
     try Self.checkCapabilities(of: model, for: request)
-    let engine = try await self.engine.ready()
+    let engine = try await self.engine.ready(model: model)
     // Guided generation (G2): if the request carries a schema, encode it to JSON
     // and steer the model toward it via the prompt (skeleton-in-prompt). Tools: if
     // the request enables tools, describe them in the prompt and detect a
@@ -760,21 +782,13 @@ private final class EngineCache: @unchecked Sendable {
     return engine
   }
 
-  /// Drop every cached engine and free its weights. Existing sessions rebuild
-  /// their engine lazily on next use.
+  /// Free the weights of every engine. The entries stay, so a purge also finds an engine that an open session
+  /// built again after the last one.
   func purgeAll() async {
-    for engine in drain() { await engine.release() }
+    for engine in all() { await engine.release() }
   }
 
-  /// Synchronously remove and return all cached engines (keeps the `NSLock` out
-  /// of the `async` context — locking across a suspension is disallowed).
-  private func drain() -> [LazyEngine] {
-    lock.lock()
-    defer { lock.unlock() }
-    let all = Array(engines.values)
-    engines.removeAll()
-    return all
-  }
+  private func all() -> [LazyEngine] { lock.withLock { Array(engines.values) } }
 }
 
 /// Lazily creates and caches the LiteRT engine. The FM executor's `init` is
@@ -783,21 +797,35 @@ private final class EngineCache: @unchecked Sendable {
 @available(iOS 27.0, macOS 27.0, *)
 private actor LazyEngine {
   private let configuration: LiteRTExecutor.Configuration
-  private var engineTask: Task<Engine, Error>?
+  private var load: (stages: LoadStages, task: Task<Engine, Error>)?
   private var warmed = false
 
   init(configuration: LiteRTExecutor.Configuration) {
     self.configuration = configuration
   }
 
-  func ready() async throws -> Engine {
-    // Memoize the in-flight creation task, not the finished engine: awaiting
-    // `initialize()` suspends the actor, so two concurrent first calls (e.g.
-    // `prewarm` plus an immediate `respond`) would otherwise both see no engine
-    // and load the multi-GB weights twice.
-    if let engineTask { return try await engineTask.value }
+  func ready(model: LiteRTLanguageModel) async throws -> Engine {
+    // A purged session can load again after its initial reservation has ended.
+    let use = ModelUse()
+    defer { withExtendedLifetime(use) {} }
+    let file = URL(fileURLWithPath: configuration.modelPath)
+    let current = load ?? (stages: LoadStages(ModelLoading.stage(for: file)), task: start())
+    load = current
+    current.stages.join(model.observer)
+    defer { model.observer.handoff() }
+    do {
+      let engine = try await current.task.value
+      current.stages.finish()
+      return engine
+    } catch {
+      if load?.task == current.task { load = nil }
+      throw ModelLoading.failure(file: file, expectedBytes: model.expectedBytes, underlying: error)
+    }
+  }
+
+  private func start() -> Task<Engine, Error> {
     let configuration = self.configuration
-    let task = Task {
+    return Task {
       // Bring up the towers the configuration names: vision, so image attachments work through
       // the FM API, and audio. Backends come from the configuration
       // (Gemma 4 E2B: both CPU — vision Metal fails STABLEHLO_COMPOSITE, audio is
@@ -815,18 +843,10 @@ private actor LazyEngine {
       try await created.initialize()
       return created
     }
-    engineTask = task
-    do {
-      return try await task.value
-    } catch {
-      // A failed initialization stays retryable on the next call.
-      if engineTask == task { engineTask = nil }
-      throw error
-    }
   }
 
-  func prewarmed() async throws {
-    let engine = try await ready()
+  func prewarmed(model: LiteRTLanguageModel) async throws {
+    let engine = try await ready(model: model)
     if warmed { return }
     warmed = true
     let warmup = try await engine.createConversation()
@@ -837,7 +857,7 @@ private actor LazyEngine {
   /// Tear down the loaded engine, freeing its weights. A later `ready()`
   /// rebuilds it from scratch.
   func release() {
-    engineTask = nil
+    load = nil
     warmed = false
   }
 }

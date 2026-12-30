@@ -26,6 +26,7 @@ import CLiteRTLM
 /// try await engine.initialize()
 /// ```
 public actor Engine {
+  private let modelUse = ModelUse()
   private let logger = Logger(
     subsystem: "com.google.odml.litertlm.swift",
     category: "Engine"

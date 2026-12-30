@@ -234,7 +234,12 @@ public actor OdaiModelStore {
 
     guard !inFlight.contains(ref.file) else { throw Error.downloadInProgress(ref) }
     inFlight.insert(ref.file)
-    defer { inFlight.remove(ref.file) }
+    defer {
+      inFlight.remove(ref.file)
+      if !fm.fileExists(atPath: staging.path) {
+        _ = unlink(staging.appendingPathExtension("dl-info").path)
+      }
+    }
 
     try fm.createDirectory(at: directory, withIntermediateDirectories: true)
     Self.excludeFromBackup(directory)
@@ -245,7 +250,8 @@ public actor OdaiModelStore {
       if try await hashMatches(staging, ref, onProgress: onProgress) {
         return try promote(staging, to: final, ref: ref)
       }
-      try? fm.removeItem(at: staging)  // ModelDownloader would return early on it
+      try fm.removeItem(at: staging)
+      _ = unlink(staging.appendingPathExtension("dl-info").path)
     }
 
     // 3. Transfer (resume is the downloader's), then the second pass.
@@ -275,6 +281,7 @@ public actor OdaiModelStore {
   public func evict(_ ref: Ref) throws {
     let fm = FileManager.default
     let final = url(for: ref)
+    _ = unlink(directory.appendingPathComponent(ref.file + ".new.dl-info").path)
     for u in [final, sidecarURL(final),
               directory.appendingPathComponent(ref.file + ".new"),
               directory.appendingPathComponent(ref.file + ".new.partial"),

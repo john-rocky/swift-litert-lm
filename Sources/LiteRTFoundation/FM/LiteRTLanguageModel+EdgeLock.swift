@@ -42,11 +42,21 @@ extension LiteRTLanguageModel {
     verify: Bool = false,
     modalities: Modality = [],
     maxTokens: Int = 2048,
-    onProgress: (@Sendable (OdaiModelStore.Progress) -> Void)? = nil
+    onProgress: (@Sendable (OdaiModelStore.Progress) -> Void)? = nil,
+    onStage: ModelStageHandler? = nil,
+    _: Void = ()  // Swift 5 otherwise matches trailing closures backwards to onStage.
   ) async throws -> LiteRTLanguageModel {
+    let observer = ModelObserver(onStage)
     let ref = try OdaiModelStore.Ref.fromEdgeLock(lockURL, component: component, device: device)
-    let file = try await store.ensure(ref, offline: offline, verify: verify, onProgress: onProgress)
-    return try LiteRTLanguageModel(modelFileURL: file, modalities: modalities, maxTokens: maxTokens)
+    let file = try await store.ensure(ref, offline: offline, verify: verify) { progress in
+      onProgress?(progress)
+      if case .downloading(let completed, let total) = progress, total > 0 {
+        onStage?(.downloading(min(1, Double(completed) / Double(total))))
+      }
+    }
+    return try LiteRTLanguageModel(
+      file: file, modalities: modalities, maxTokens: maxTokens, observer: observer,
+      expectedBytes: ref.sizeBytes, artifactSHA256: ref.sha256)
   }
 }
 

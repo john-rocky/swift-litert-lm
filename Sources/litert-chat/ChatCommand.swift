@@ -75,6 +75,8 @@ struct ChatCommand {
         throw CommandError("This Mac does not have enough memory to load the model.")
       } catch let error as LiteRTChatError {
         throw CommandError(error.localizedDescription)
+      } catch let error as ModelLoadError {
+        throw CommandError(error.localizedDescription)
       } catch let error as LiteRTLMError {
         throw CommandError("Could not load the LiteRT-LM model: \(error.localizedDescription)")
       } catch {

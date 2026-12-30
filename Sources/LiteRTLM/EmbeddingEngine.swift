@@ -28,6 +28,7 @@ import CLiteRTLM
 /// await engine.close()
 /// ```
 public actor EmbeddingEngine {
+  private var modelUse: ModelUse? = ModelUse()
   private let logger = Logger(
     subsystem: "com.google.odml.litertlm.swift",
     category: "EmbeddingEngine"
@@ -63,6 +64,9 @@ public actor EmbeddingEngine {
     if isInitialized() {
       throw LiteRTLMError.embeddingEngine(.alreadyInitialized)
     }
+
+    modelUse = modelUse ?? ModelUse()
+    defer { if handle == nil { modelUse = nil } }
 
     // A `nil` backend is passed as NULL, which lets the engine choose its default backend.
     let backendStr = config.backend?.rawValue
@@ -300,6 +304,7 @@ public actor EmbeddingEngine {
       self.handle = nil
       litert_lm_embedding_engine_delete(handle)
     }
+    modelUse = nil
   }
 
   /// Creates native embedding options from `options`. The caller owns the returned handle and
