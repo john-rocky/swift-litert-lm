@@ -64,11 +64,11 @@
 		1990F8190E8E06CF8A614870 /* .gitkeep */ = {isa = PBXFileReference; path = .gitkeep; sourceTree = "<group>"; };
 		200DE08E17E27DC1101FBC13 /* CloneSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloneSelfTest.swift; sourceTree = "<group>"; };
 		2A3C831C0FF3E39637730683 /* CompareSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareSelfTest.swift; sourceTree = "<group>"; };
+		2CFF50604C95F7D79D28D933 /* swift-litert-lm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-litert-lm"; path = ../..; sourceTree = SOURCE_ROOT; };
 		2DF823491C18731CBDCADF37 /* LiteRTDemoWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteRTDemoWidgets.swift; sourceTree = "<group>"; };
 		2EA39745C291E968242A46EA /* MMChatSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MMChatSelfTest.swift; sourceTree = "<group>"; };
 		4D371B9D134D053F77286828 /* FMMultimodalSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FMMultimodalSelfTest.swift; sourceTree = "<group>"; };
 		6F0F8B68F6A585601EDBE641 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		73C2F20877AF84C01C37BA1D /* swift-litert-lm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-litert-lm"; path = ../..; sourceTree = SOURCE_ROOT; };
 		7B876239D7A3887E118F55DC /* GemmaActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemmaActivityAttributes.swift; sourceTree = "<group>"; };
 		8472C347A84B6F1298015D49 /* ResetSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetSelfTest.swift; sourceTree = "<group>"; };
 		9D2B2D5362D83772972B30CE /* LiteRTDemoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiteRTDemoApp.swift; sourceTree = "<group>"; };
@@ -99,7 +99,7 @@
 			isa = PBXGroup;
 			children = (
 				0DF610979BA5C25B4B8FD16C /* LiteRTLMFoundationModels */,
-				73C2F20877AF84C01C37BA1D /* swift-litert-lm */,
+				2CFF50604C95F7D79D28D933 /* swift-litert-lm */,
 			);
 			name = Packages;
 			sourceTree = "<group>";

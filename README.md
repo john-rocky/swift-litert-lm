@@ -1,6 +1,6 @@
 # swift-litert-lm
 
-Run Gemma 4 and other open models inside your iPhone or Mac app. Add one Swift package, and your app downloads the model, then chats on the Metal GPU, with no server. Gemma 4 E2B also takes images and audio. On iOS 27 the same model also works behind Apple's own `LanguageModelSession`. The package also [turns long recordings into text](#transcribe-a-recording).
+Run Gemma 4 and other open models inside your iPhone or Mac app. Add one Swift package, and your app downloads the model, then chats on the Metal GPU, with no server. Gemma 4 E2B also takes images and audio. On iOS 27 the same model also works behind Apple's own `LanguageModelSession`. The package also [turns long recordings into text](#transcribe-a-recording) and [runs `.tflite` models](#run-a-tflite-model), and it can [write the iPhone app for you](#from-a-model-link-to-an-iphone-app) from the link of a model.
 
 To try it before you write any app code, run its command line chat on a Mac, without an Xcode project:
 
@@ -23,7 +23,7 @@ This is a community package over Google's [LiteRT-LM](https://github.com/google-
 The simplest way in is `LiteRTChat`. In Xcode, paste the repo URL into **File → Add Package Dependencies…** and add the `LiteRTFoundation` product. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.7.0")
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.8.0")
 // and in your target's dependencies:
 .product(name: "LiteRTFoundation", package: "swift-litert-lm")
 ```
@@ -139,6 +139,49 @@ try transcript.export(as: .srt).write(to: subtitleURL, atomically: true, encodin
 
 The app in [Samples/Transcribe](Samples/Transcribe) lists recordings and writes the text as it arrives. Share a recording to it from Voice Memos or Files. Tap a paragraph, or a word you searched for, to play the recording from there.
 
+## From a model link to an iPhone app
+
+```sh
+git clone https://github.com/john-rocky/swift-litert-lm && cd swift-litert-lm
+swift run litert-app litert-community/MODNet-LiteRT ~/Desktop/Matte
+```
+
+This writes an Xcode project for that one model. Open `~/Desktop/Matte/Matte.xcodeproj`, choose your team and a bundle identifier of your own in Signing & Capabilities, and press Run: the app takes a photo and cuts the person out of it. The code is short and yours to change, about 45 lines in `Model.swift` and one screen in `ContentView.swift`.
+
+| The model | The app |
+|---|---|
+| gives back a picture, a cut-out, a depth map or a mask | a photo, the result with a slider to compare, and a share button |
+| names what is in a picture | a photo and the three best answers |
+| finds things in a picture (YOLOX, or a model that gives finished boxes) | a photo with a box and a name around each thing |
+| finds the joints of a body, a hand or an animal, or the points of a face (RTMPose) | a photo with the points and, except on a face, the lines between them |
+| fills a hole in a picture (MI-GAN, or LaMa, which can leave a pale patch) | rub over a small thing in a photo and it is gone, with undo |
+| chats (`.litertlm`) | a chat with a streaming answer, and photos in it for Gemma 4 E2B |
+| anything else with fixed input and output sizes, also most other detectors | a typed Swift function around the model, and a screen that calls it once with zeros and shows the shapes and the time |
+
+The command reads the inputs and outputs from the model file and the pixel range from the model file or the page. A comment in `Model.swift` says what it read and what it had to guess. On a Mac it also runs the model once and keeps the GPU only if its answer agrees with the CPU's. [Links to try, and more about it](docs/app-from-a-link.md).
+
+## Run a .tflite model
+
+`LiteRTGraph` runs `.tflite` models with fixed input and output sizes, on the GPU where the model allows it: a matte, a depth map, a painting style, or a model you trained.
+
+```swift
+.product(name: "LiteRTGraph", package: "swift-litert-lm")
+```
+
+```swift
+import LiteRTGraph
+
+let model = try await TFLiteModel(repository: "litert-community/MODNet-LiteRT", file: "modnet.tflite")
+let matte = try await model.image(from: photo, mean: 0.5, std: 0.5)      // CGImage in, CGImage out
+```
+
+- `run(_:)` takes and returns named tensors, for models that do not map a picture to a picture.
+- `tileOverlap: 16` runs a model that sharpens, denoises or enlarges on overlapping tiles, so the photo keeps its own size.
+- `model.placement` says whether the GPU took the whole model, a part of it or nothing.
+- Some models run on a GPU without an error and give a wrong result. `TFLiteModel.checked` compares the GPU with the CPU on one of your inputs and picks a setting that agrees.
+
+[Run a .tflite model from Swift](docs/any-tflite-model.md) shows each of these.
+
 ## FM mode: a backend for Apple's Foundation Models API
 
 Apple opened Foundation Models to custom backends in iOS 27. `LiteRTLanguageModel` drives LiteRT-LM through `LanguageModelSession(model:)`, with `@Generable` output, tool calling and image attachments:
@@ -232,11 +275,11 @@ let session = LanguageModelSession(model: model)
 
 ## Requirements
 
-- iOS 16+ / macOS 13+ for Easy mode and `LiteRTAudio`. FM mode requires Xcode 27, and iOS 27 or macOS 27 on the device. `Samples/Transcribe` requires iOS 17.
+- iOS 16+ / macOS 13+ for Easy mode, `LiteRTAudio` and `LiteRTGraph`. FM mode requires Xcode 27, and iOS 27 or macOS 27 on the device. `Samples/Transcribe` requires iOS 17.
 - Swift 5 or Swift 6 language mode. For Swift 6, use version 0.6.0 or later.
 - An iPhone or a Mac for Metal GPU inference, not the Simulator. Gemma 4's image and audio encoders run on the CPU.
 - The sample apps have no memory entitlements. For models over 2 GB on iPhone, check the memory entitlements if the load error suggests them.
-- Versions 0.6.0 to 0.7.0 run LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
+- Versions 0.6.0 to 0.8.0 run LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
 
 ## Documentation
 
@@ -245,6 +288,7 @@ let session = LanguageModelSession(model: model)
 - [LiteRT-LM v0.19.0](docs/litert-lm-v0.19.0.md): what changed for an app in that version
 - [Verified on device](docs/verified-on-device.md): what ran on an iPhone, and on which version
 - [Sample app details](docs/sample-app.md): self-tests and the demo-video mode
+- [Run a .tflite model from Swift](docs/any-tflite-model.md): pictures, named tensors, GPU or CPU
 - [What Easy mode handles](docs/easy-mode.md): the downloader, memory checks and the model catalog
 - [Why the wrapper is vendored](docs/why-vendor.md)
 - [Roadmap](docs/roadmap.md)

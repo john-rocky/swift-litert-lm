@@ -12,7 +12,7 @@ Apple opened Foundation Models to custom backends in iOS 27 — any type conform
 One dependency:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.7.0")   // product: LiteRTFoundation
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.8.0")   // product: LiteRTFoundation
 ```
 
 This runs LiteRT-LM v0.21.0 (C API 1.2.0).

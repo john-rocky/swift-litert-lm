@@ -17,11 +17,11 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		00C90152496506200E6381E3 /* swift-litert-lm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-litert-lm"; path = ../..; sourceTree = SOURCE_ROOT; };
 		33CCB7B905D3899936949C35 /* TranscriptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptView.swift; sourceTree = "<group>"; };
 		3D5D1F6F0BA4814D510824ED /* Transcribe.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Transcribe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		752767A7F55CE68BCAF3B40E /* Paragraphs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Paragraphs.swift; sourceTree = "<group>"; };
 		7F379281A36DD68187353F8E /* SavedTranscript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedTranscript.swift; sourceTree = "<group>"; };
-		845448CC5251EB7CB8760C57 /* swift-litert-lm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-litert-lm"; path = ../..; sourceTree = SOURCE_ROOT; };
 		87010825E7AD56967C9CB18A /* TranscriptModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptModel.swift; sourceTree = "<group>"; };
 		945E844DB1A227E1C413D0DD /* TranscribeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscribeApp.swift; sourceTree = "<group>"; };
 		E1AF0839E99E73BD8BF29BED /* RecordingList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingList.swift; sourceTree = "<group>"; };
@@ -72,7 +72,7 @@
 		FBE999399C12E7D0CAF62E20 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				845448CC5251EB7CB8760C57 /* swift-litert-lm */,
+				00C90152496506200E6381E3 /* swift-litert-lm */,
 			);
 			name = Packages;
 			sourceTree = "<group>";

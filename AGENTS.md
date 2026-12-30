@@ -20,6 +20,8 @@ chat and `LiteRTAudio` for recordings;
 | The same with a photo, or with audio | `LiteRTChat(.gemma4_E2B, modalities: .textImage)` or `.all`, then `respond(_:image:)` / `respond(_:audio:)` | README "Quickstart (Easy mode)" |
 | Text-only streaming chat with Qwen3 0.6B, a 343 MB download (0.5.0 or later) | `LiteRTChat(.qwen3_0_6B)` then `chat.stream(_:)` | README "Quickstart (Easy mode)" |
 | A recording to text: a meeting, a lecture, a voice memo, an hour or longer, with a time for every word, search and subtitles (0.7.0 or later) | `Transcriber(.parakeetUltra)` then `transcribe(_:)` or `transcript(of:)`, `Transcript.export(as: .srt)`; product `LiteRTAudio` | README "Transcribe a recording" |
+| A `.tflite` model with fixed input and output sizes, on the GPU where the model allows it: matte, depth, segmentation, style, your own (0.8.0 or later) | `TFLiteModel(repository:file:)` then `image(from:mean:std:)` for a picture or `run(_:)` for named tensors; `TFLiteModel.checked` compares the GPU with the CPU; product `LiteRTGraph` | [docs/any-tflite-model.md](docs/any-tflite-model.md) |
+| An Xcode project for a model on Hugging Face, or for a local file (0.8.0 or later) | From a clone, `swift run litert-app <page, link or file> <new folder>`; `--file` picks one of several, `--no-check` skips the run on the Mac. Then edit `Model.swift` and `ContentView.swift` | [docs/app-from-a-link.md](docs/app-from-a-link.md) |
 | Separate questions about one text, each from the same starting point (0.7.0 or later) | `LiteRTChat(.gemma4_E2B, maxTokens:)`, send the text once, then `chat.clone().respond(_:)` for each question | README "Quickstart (Easy mode)" |
 | Show download, preparation and loading; list and delete models (0.7.0 or later) | `onStage:` on `LiteRTChat`; `ModelStorage().models()`, `delete(_:)` | [docs/easy-mode.md](docs/easy-mode.md#loading) |
 | Tool calling, `@Generable`, or an existing `LanguageModelSession` on an open model | `LiteRTLanguageModel(.gemma4_E2B)` then `LanguageModelSession(model:)`; Apple's API is unchanged | README "FM mode" |
@@ -34,10 +36,10 @@ chat and `LiteRTAudio` for recordings;
 
 ## Rules that fail on a real device when broken
 
-1. **Use 0.7.0 or later.** `.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.7.0")`;
-   `chat.reset()` needs 0.6.0, `.qwen3_0_6B` needs 0.5.0.
+1. **Use 0.8.0 or later.** `.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.8.0")`;
+   `LiteRTGraph` and the command `litert-app` need 0.8.0, `LiteRTAudio` needs 0.7.0, `chat.reset()` needs 0.6.0, `.qwen3_0_6B` needs 0.5.0.
    Tag 0.1.1, and `main` before 09f04f1, do not compile for iOS with Xcode 26.1.1 or Xcode 27.0 beta 5.
-   Versions 0.6.0 to 0.7.0 run LiteRT-LM v0.21.0 (C API 1.2.0). Versions 0.4.0 and 0.5.0 run v0.20.1 (C API 1.1.0).
+   Versions 0.6.0 to 0.8.0 run LiteRT-LM v0.21.0 (C API 1.2.0). Versions 0.4.0 and 0.5.0 run v0.20.1 (C API 1.1.0).
    Tag 0.2.0 runs LiteRT-LM v0.15.0; tag 0.3.0 runs v0.19.0; tag 0.3.1 runs v0.19.1 (C API 1.0.0).
 2. **Metal GPU only engages in an Xcode-signed app on a physical device.** The iOS Simulator
    falls back to CPU. Do not report simulator speed as device speed.
