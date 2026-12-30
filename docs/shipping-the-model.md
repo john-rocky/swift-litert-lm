@@ -5,7 +5,7 @@ The model is **not** committed to git or baked into the app. By default
 from the catalog's Hugging Face `resolve` URL, store it in
 `Application Support/LiteRTModels` (persistent, excluded from iCloud backup), and
 reuse it afterward. The bundled downloader is chunked, resumable, single-flight,
-and idempotent — an already-present file is reused, never re-fetched. For
+and idempotent — a complete file of the expected size is reused. For
 multi-GB weights this is the right default: a small app binary, App Store
 friendly, and you can ship a new model without an app update.
 

@@ -4,6 +4,20 @@ What ran on a physical iPhone with this package, and on which version. Runs use 
 self-tests. This page lists what ran and how it ended, not speed: measure speed on your own device with
 `enableBenchmark: true`, or run the sample with `LITERT_BENCH=1`.
 
+## Version 0.7.0 (LiteRT-LM v0.21.0)
+
+iPhone 18 Pro, iOS 27.2 beta 3, 2026-12-29 and 2026-12-30, signed Release builds of the two samples. The apps downloaded
+their models during the runs. A small local test started the recordings in place of a tap.
+
+| Model | What ran | Result |
+|---|---|---|
+| `Transcriber(.parakeetUltra)` | five English lectures and an English audiobook, 57 to 79 minutes each, then audiobooks in German (41 minutes), Spanish and French (7 and 6 minutes), one after the other with the model loaded once | the text of each to its end, with word times |
+| `Transcriber(.phonon2_5English)` | two English lectures, 60 and 71 minutes, with the model loaded once | the text of each to its end, with word times |
+| `Transcriber(.parakeetUltra)`, not on the phone yet | another app in front for 80 seconds during the download | iOS paused the download; it went on when the app was back, to the end |
+| Gemma 4 E2B, `maxTokens: 8192` | a chat read about 3,100 tokens, then four clones of it answered one question each | the same answers as a chat that read the text again for each question |
+| | two clones of one chat | what was said in one did not reach the other |
+| | `reset()` of the first chat, then a question to a clone made before it | the same answer as before the `reset()` |
+
 ## Version 0.6.1 (LiteRT-LM v0.21.0)
 
 iPhone 18 Pro, iOS 27.2 beta 3, 2026-12-29, a signed Debug build of the sample, set to download into an

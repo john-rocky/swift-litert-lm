@@ -13,7 +13,9 @@ Sources/LiteRTLM/
     License, Version 2.0. Original copyright Google LLC. See each file's header
     and the LICENSE file at the repository root.
 
-    Vendored verbatim except for two local patches. Config.swift adds
+    Vendored with local patches. Engine.swift and EmbeddingEngine.swift hold
+    a ModelUse reservation to protect live models from deletion. ModelUse.swift
+    is local. Config.swift adds
     `EngineConfig.maxNumImages`, and Engine.swift passes it to the C API's
     `litert_lm_engine_settings_set_max_num_images`. Engine.swift also cuts the
     sampler seed to 32 bits instead of trapping on a larger one. The tests, BUILD, Info.plist and `apple_fm` from

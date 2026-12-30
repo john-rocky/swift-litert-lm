@@ -12,6 +12,11 @@ import UniformTypeIdentifiers
 import AudioToolbox
 import LiteRTFoundation
 
+private func isModelFile(_ url: URL) -> Bool {
+  url.pathExtension == "litertlm"
+    && (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeRegular
+}
+
 // MARK: - Models
 
 struct ChatMessage: Identifiable {
@@ -317,7 +322,7 @@ private struct ModelPickerView: View {
     let urls = (try? FileManager.default.contentsOfDirectory(
       at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
     return urls
-      .filter { $0.pathExtension == "litertlm" }
+      .filter(isModelFile)
       .map { url in
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         return DeviceModelFile(
@@ -809,21 +814,23 @@ final class ChatViewModel: ObservableObject {
     return URL(fileURLWithPath: path).standardizedFileURL.path
   }
 
-  /// Delete an on-device `.litertlm` file to reclaim storage. If it is the model
-  /// currently loaded, the engine is released first so its memory mapping is
-  /// dropped before the file is unlinked. Any leftover download-staging siblings
-  /// (`.partial` / `.dl-bits`) are removed too. Returns an error message on
-  /// failure, or nil on success.
+  /// Delete a `.litertlm` file. A downloaded one goes with the runtime's caches, which can be as large as the model.
+  /// If it is the loaded model, the engine is released first. Returns an error message, or nil on success.
   func deleteModelFile(at url: URL) -> String? {
     if loadedModelPath == url.standardizedFileURL.path { releaseEngine() }
-    let fm = FileManager.default
     do {
-      try fm.removeItem(at: url)
+      let storage = ModelStorage()
+      if let entry = try storage.models().first(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) {
+        try storage.delete(entry)
+      } else {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        guard url.deletingLastPathComponent().standardizedFileURL.path == docs?.standardizedFileURL.path,
+              isModelFile(url) else { throw CocoaError(.fileWriteNoPermission) }
+        guard unlink(url.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+      }
     } catch {
       return error.localizedDescription
     }
-    try? fm.removeItem(at: url.appendingPathExtension("partial"))
-    try? fm.removeItem(at: url.appendingPathExtension("dl-bits"))
     return nil
   }
 

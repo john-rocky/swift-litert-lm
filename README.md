@@ -1,6 +1,6 @@
 # swift-litert-lm
 
-Run Gemma 4 and other open models inside your iPhone or Mac app. Add one Swift package, and your app downloads the model, then chats on the Metal GPU with text, images and audio, with no server. On iOS 27 the same model also works behind Apple's own `LanguageModelSession`.
+Run Gemma 4 and other open models inside your iPhone or Mac app. Add one Swift package, and your app downloads the model, then chats on the Metal GPU, with no server. Gemma 4 E2B also takes images and audio. On iOS 27 the same model also works behind Apple's own `LanguageModelSession`. The package also [turns long recordings into text](#transcribe-a-recording).
 
 To try it before you write any app code, run its command line chat on a Mac, without an Xcode project:
 
@@ -23,7 +23,7 @@ This is a community package over Google's [LiteRT-LM](https://github.com/google-
 The simplest way in is `LiteRTChat`. In Xcode, paste the repo URL into **File → Add Package Dependencies…** and add the `LiteRTFoundation` product. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.6.1")
+.package(url: "https://github.com/john-rocky/swift-litert-lm", from: "0.7.0")
 // and in your target's dependencies:
 .product(name: "LiteRTFoundation", package: "swift-litert-lm")
 ```
@@ -44,7 +44,7 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 
 Run it on a physical device with at least 7 GB of RAM. Below that, `LiteRTChat` refuses to load the model instead of letting iOS kill the app, and the iOS Simulator falls back to the CPU.
 
-For a photo, or for text, image and audio together:
+For a photo, or for audio:
 
 ```swift
 let chat = try await LiteRTChat(.gemma4_E2B, modalities: .textImage)
@@ -62,10 +62,82 @@ A stop button and a new-chat button keep the model in memory, so the next answer
 
 ```swift
 try chat.cancel()         // stops the answer; its stream ends with an error
-try await chat.reset()    // starts a new, empty conversation on the same model
+try await chat.reset()    // a new, empty conversation on the same model; also needed after a stop, or after leaving the loop early
+```
+
+To ask separate questions about one text, send the text once, then ask each question in a clone. A clone starts from everything said so far, uses the same loaded model, and does not see the other clones' questions:
+
+```swift
+let chat = try await LiteRTChat(.gemma4_E2B, maxTokens: 8192)   // room for the whole chat; the default is 2,048 tokens
+_ = try await chat.respond("Read this text. Reply with OK.\n\n" + longText)
+
+let answer = try await chat.clone().respond("What was decided about the budget?")
 ```
 
 From version 0.5.0, `LiteRTChat(.qwen3_0_6B)` runs Qwen3 0.6B, a text-only model with a 343 MB download.
+
+After the download, the first start also prepares the model for the GPU, which can take a minute or two. `onStage` tells your app what it is waiting for:
+
+```swift
+let chat = try await LiteRTChat(.gemma4_E2B, onStage: { stage in
+    switch stage {
+    case .downloading(let fraction): print("Downloading \(Int(fraction * 100))%")
+    case .preparing: print("Preparing the model for this device")
+    case .loading: print("Loading")
+    case .ready: print("Ready")
+    }
+})
+```
+
+`ModelStorage` lists the models with their caches and removes them:
+
+```swift
+let storage = ModelStorage()
+let entries = try storage.models()
+for entry in entries { print(entry.name, entry.modelBytes, entry.cacheBytes) }
+
+// Both calls below throw while any chat, transcriber or download is still in use.
+try storage.deleteUnusedCaches()    // what older versions of a model left behind
+if let entry = entries.first { try storage.delete(entry) }    // one model and its cache
+```
+
+[Loading and storage](docs/easy-mode.md#loading) has the details, and what to do when a model does not load.
+
+## Transcribe a recording
+
+`LiteRTAudio` turns a recording of an hour or more into text, with a time for every word. After the first download it needs no network.
+
+```swift
+.product(name: "LiteRTAudio", package: "swift-litert-lm")
+```
+
+```swift
+import LiteRTAudio
+
+let transcriber = try await Transcriber(.parakeetUltra) { print("Downloading… \(Int($0.fraction * 100))%") }
+
+for try await segment in transcriber.transcribe(recordingURL) {
+    print(segment.start, segment.text)      // about 30 seconds of speech at a time
+}
+```
+
+Ask for the whole transcript to search it, or to write subtitles or notes:
+
+```swift
+import Foundation
+
+let transcript = try await transcriber.transcript(of: recordingURL)
+for word in transcript.words(matching: "budget") { print(word.start, word.text) }
+
+try transcript.export(as: .srt).write(to: subtitleURL, atomically: true, encoding: .utf8)   // or .vtt, .markdown, .text
+```
+
+- `.parakeetUltra` (1.3 GB) covers 25 European languages. `.phonon2_5English` (1.5 GB) is for English.
+- It reads audio and video files that AVFoundation can decode, piece by piece, so a long recording is never in memory whole.
+- iOS stops the work when your app goes to the background. Cancel the task there, and go on later with `transcribe(recordingURL, from: lastSegment.end)`.
+- For live text from the microphone, use MediaPipe's [AudioTranscriber](https://developers.google.com/edge/mediapipe/solutions/audio/audio_transcriber).
+
+The app in [Samples/Transcribe](Samples/Transcribe) lists recordings and writes the text as it arrives. Share a recording to it from Voice Memos or Files. Tap a paragraph, or a word you searched for, to play the recording from there.
 
 ## FM mode: a backend for Apple's Foundation Models API
 
@@ -160,11 +232,11 @@ let session = LanguageModelSession(model: model)
 
 ## Requirements
 
-- iOS 16+ / macOS 13+ for Easy mode. FM mode requires the iOS 27 SDK, and iOS 27 or macOS 27 on the device.
+- iOS 16+ / macOS 13+ for Easy mode and `LiteRTAudio`. FM mode requires Xcode 27, and iOS 27 or macOS 27 on the device. `Samples/Transcribe` requires iOS 17.
 - Swift 5 or Swift 6 language mode. For Swift 6, use version 0.6.0 or later.
-- An iPhone or a Mac for Metal GPU inference, not the Simulator.
-- No memory entitlement: the sample app has none.
-- Versions 0.6.0 and 0.6.1 run LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
+- An iPhone or a Mac for Metal GPU inference, not the Simulator. Gemma 4's image and audio encoders run on the CPU.
+- The sample apps have no memory entitlements. For models over 2 GB on iPhone, check the memory entitlements if the load error suggests them.
+- Versions 0.6.0 to 0.7.0 run LiteRT-LM v0.21.0. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1. Version 0.3.1 runs LiteRT-LM v0.19.1. Version 0.3.0 runs LiteRT-LM v0.19.0.
 
 ## Documentation
 

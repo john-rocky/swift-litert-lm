@@ -64,6 +64,8 @@ struct LiteRTDemoApp: App {
       SelfTestRunnerView(title: "Running multimodal-chat self-test…") { await MMChatSelfTest.run() }
     } else if ResetSelfTest.isRequested {
       SelfTestRunnerView(title: "Running reset self-test…") { await ResetSelfTest.run() }
+    } else if CloneSelfTest.isRequested {
+      SelfTestRunnerView(title: "Running clone self-test…") { await CloneSelfTest.run() }
     } else if BenchSelfTest.isRequested {
       SelfTestRunnerView(title: "Running benchmark…") { await BenchSelfTest.run() }
     } else if G0SelfTest.isRequested {

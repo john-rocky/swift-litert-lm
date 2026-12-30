@@ -1,8 +1,8 @@
 # swift-litert-lm
 
-> Gemma 4 on iPhone as a Swift package: one dependency line, five lines to a streaming chat on the Metal GPU, in-app model download, text + image + audio. Also a backend for Apple's Foundation Models API (iOS 27). Wraps Google's LiteRT-LM runtime. Community package, not affiliated with Google or Apple.
+> Gemma 4 on iPhone as a Swift package: one dependency line, five lines to a streaming chat on the Metal GPU, in-app model download; Gemma 4 E2B takes text, images and audio. Long recordings to text with a time for every word. Also a backend for Apple's Foundation Models API (iOS 27). Wraps Google's LiteRT-LM runtime. Community package, not affiliated with Google or Apple.
 
-Pin `from: "0.6.1"`, product `LiteRTFoundation`. Versions 0.6.0 and 0.6.1 run LiteRT-LM v0.21.0 (C API 1.2.0); 0.6.0 adds `chat.reset()`, and 0.6.1 fixes a download that could mix two versions of a model file. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1 (C API 1.1.0); `.qwen3_0_6B` needs 0.5.0. Tag 0.3.1 runs LiteRT-LM v0.19.1. Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0.
+Pin `from: "0.7.0"`, product `LiteRTFoundation` for chat, `LiteRTAudio` for recordings. Versions 0.6.0 to 0.7.0 run LiteRT-LM v0.21.0 (C API 1.2.0); 0.6.0 adds `chat.reset()`, 0.6.1 fixes a download that could mix two versions of a model file, and 0.7.0 adds `LiteRTAudio`, `chat.clone()`, `onStage` and `ModelStorage`. Versions 0.4.0 and 0.5.0 run LiteRT-LM v0.20.1 (C API 1.1.0); `.qwen3_0_6B` needs 0.5.0. Tag 0.3.1 runs LiteRT-LM v0.19.1. Tag 0.3.0 runs LiteRT-LM v0.19.0. Tag 0.2.0 runs LiteRT-LM v0.15.0.
 
 ```swift
 import LiteRTFoundation
@@ -13,12 +13,19 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 }
 ```
 
+```swift
+import LiteRTAudio
+
+let transcriber = try await Transcriber(.parakeetUltra)   // first run downloads 1.3 GB
+for try await segment in transcriber.transcribe(recordingURL) { print(segment.start, segment.text) }
+```
+
 ## Start here
 
 - [README](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/README.md): install, Easy mode (`LiteRTChat`), FM mode (`LiteRTLanguageModel`), shipping the model. The verified device table is in docs/verified-on-device.md.
 - [AGENTS.md](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/AGENTS.md): for coding agents. Task → API → file, and the rules that fail on a real device.
 - [Recipe: a fine-tuned Hugging Face model on iPhone](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/docs/recipe-hf-finetune-to-iphone.md): hf-to-litertlm → `LiteRTChat`, measured 2026-09-05. Machine-readable: [recipe.json](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/docs/recipe.json).
-- [Package.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Package.swift): products `LiteRTFoundation` and `LiteRTLM`; the runtime xcframeworks are pinned to a LiteRT-LM release.
+- [Package.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Package.swift): products `LiteRTFoundation`, `LiteRTAudio` and `LiteRTLM`; the runtime xcframeworks are pinned to a LiteRT-LM release.
 
 ## API (Sources/LiteRTFoundation)
 
@@ -26,10 +33,13 @@ for try await token in chat.stream("Explain quantum computing in one sentence.")
 - [Easy/ModelCatalog.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Easy/ModelCatalog.swift): the `LiteRTModel` catalog (`.gemma4_E2B`, `.qwen3_0_6B` for text only) and `Modality` (`.textImage`, `.all`).
 - [FM/LiteRTLanguageModel.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/FM/LiteRTLanguageModel.swift): `LiteRTLanguageModel`, Apple's `LanguageModel` protocol over LiteRT; use with `LanguageModelSession(model:)`.
 - [Download/ModelDownloader.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Download/ModelDownloader.swift): chunked, resumable, single-flight download into Application Support.
+- [Download/ModelStorage.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTFoundation/Download/ModelStorage.swift): lists the downloaded models with their caches and deletes them.
+- [LiteRTAudio/Transcriber.swift](https://raw.githubusercontent.com/john-rocky/swift-litert-lm/main/Sources/LiteRTAudio/Transcriber.swift): `Transcriber(.parakeetUltra)` for 25 European languages or `.phonon2_5English`, `transcribe(_:from:)`, `transcript(of:)`, `Transcript.words(matching:)`, `Transcript.export(as:)` for SRT, VTT, Markdown and text.
 
 ## Examples
 
 - [Samples/LiteRTDemo](https://github.com/john-rocky/swift-litert-lm/tree/main/Samples/LiteRTDemo): SwiftUI chat with photo, microphone and video attachments, an FM API screen (guided generation and tool calling), and a model picker (catalog, Hugging Face repo, local file).
+- [Samples/Transcribe](https://github.com/john-rocky/swift-litert-lm/tree/main/Samples/Transcribe): recordings to text, with search, playback from a word and shared subtitles.
 - [Sources/litert-chat](https://github.com/john-rocky/swift-litert-lm/tree/main/Sources/litert-chat): a macOS command line chat. From a clone, `swift run litert-chat "<prompt>"` downloads Gemma 4 E2B on the first run; `--catalog qwen3-0.6b` picks the text-only Qwen3 0.6B, `--model` and `--hf` pick another `.litertlm`, `--image` attaches a PNG or JPEG, `--max-tokens` caps the answer.
 
 ## Related
